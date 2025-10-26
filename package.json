@@ -1,14 +1,14 @@
 {
   "name": "zotero-plugin-template",
   "type": "module",
-  "version": "3.1.0",
+  "version": "3.1.1",
   "description": "Zotero Plugin Template",
   "config": {
-    "addonName": "Zotero Plugin Template",
-    "addonID": "addontemplate@euclpts.com",
-    "addonRef": "addontemplate",
-    "addonInstance": "AddonTemplate",
-    "prefsPrefix": "extensions.zotero.addontemplate"
+    "addonName": "Effective Modified Time",
+    "addonID": "effective-modified-time@example.com",
+    "addonRef": "effectivemodifiedtime",
+    "addonInstance": "EffectiveModifiedTime",
+    "prefsPrefix": "extensions.zotero.effectivemodifiedtime"
   },
   "repository": {
     "type": "git",
