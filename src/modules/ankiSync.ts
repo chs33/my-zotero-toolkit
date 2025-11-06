@@ -1,0 +1,140 @@
+// src/modules/ankiSync.ts
+
+import { CardData, DiffResult, ParseResult } from "./types";
+import { CardParser } from "./cardParser";
+import { ItemCollector } from "./itemCollector";
+import { DiffCalculator } from "./diffCalculator";
+import { StateManager } from "./stateManager";
+import { AnkiConnector } from "./ankiConnector";
+import { ConfirmDialog } from "./confirmDialog";
+
+export class AnkiSyncManager {
+    private parser: CardParser;
+    private collector: ItemCollector;
+    private diffCalculator: DiffCalculator;
+    private stateManager: StateManager;
+    private ankiConnector: AnkiConnector;
+    private confirmDialog: ConfirmDialog;
+
+    constructor() {
+        this.parser = new CardParser();
+        this.collector = new ItemCollector(this.parser);
+        this.diffCalculator = new DiffCalculator();
+        this.stateManager = new StateManager();
+        this.ankiConnector = new AnkiConnector();
+        this.confirmDialog = new ConfirmDialog();
+    }
+
+    async initialize(): Promise<void> {
+        await this.stateManager.load();
+    }
+
+    /**
+     * Main sync function
+     */
+
+    async sync(): Promise<void> {
+        try {
+            // Test Anki connection
+            const connected = await this.ankiConnector.testConnection();
+            if (!connected) {
+                throw new Error(
+                    "Cannot connect to Anki. Make sure Anki is running with AnkiConnect installed."
+                );
+            }
+
+            // Ensure deck and note type exist
+            await this.ankiConnector.ensureDeck();
+            await this.ankiConnector.ensureNoteType();
+
+            // Collect cards (incremental if possible)
+            const lastSyncTime = this.stateManager.getState().lastSyncTime;
+            const parseResult = await this.collector.collectAllCards(lastSyncTime);
+
+            // Also need to check for deleted items
+            const allCardsMap = await this.getAllCardsMap();
+
+
+            // Calculate diff
+            const diff = this.diffCalculator.calculate(
+                parseResult.cards,
+                this.stateManager.getState(),
+                allCardsMap
+            );
+
+            // Check if there are any changes
+            if (!this.diffCalculator.hasChanges(diff)) {
+                const win = Zotero.getMainWindow();
+                Zotero.alert(win, "Sync Complete", "No changes to sync.");
+                return;
+            }
+
+            // Show confirmation dialog
+            const confirmed = await this.confirmDialog.show(diff, parseResult.cards);
+            if (!confirmed) {
+                return;
+            }
+
+            // NO MORE WRITEBACK TO ZOTERO!
+            // Just sync with Anki
+            await this.syncToAnki(diff);
+
+            // Update sync state
+            const cardMap = new Map(
+                parseResult.cards.map((c) => [c.id, c.lastModified])
+            );
+            this.stateManager.updateState(cardMap);
+            await this.stateManager.save();
+            const win = Zotero.getMainWindow();
+            Zotero.alert(win,
+                "Sync Complete",
+                `Synced ${diff.new.length} new, ${diff.modified.length} modified, ${diff.deleted.length} deleted cards.`
+            );
+        } catch (e) {
+            const win = Zotero.getMainWindow();
+            Zotero.alert(win, "Sync Error", `Failed to sync: ${e}`);
+            Zotero.debug(`Sync error: ${e}`);
+            throw e;
+        }
+    }
+
+    /**
+     * Get all current card IDs (to detect deletions)
+     */
+    private async getAllCardsMap(): Promise<Map<string, boolean>> {
+        const search = new Zotero.Search();
+        search.addCondition("tag", "is", "card");
+        const itemIds = await search.search();
+
+        const cardMap = new Map<string, boolean>();
+        for (const itemId of itemIds) {
+            const item = await Zotero.Items.getAsync(itemId);
+            if (item) {
+                cardMap.set(item.key, true);
+            }
+        }
+
+        return cardMap;
+    }
+
+
+    /**
+     * Sync changes to Anki
+     */
+    private async syncToAnki(diff: DiffResult): Promise<void> {
+        // Add new cards
+        for (const card of diff.new) {
+            await this.ankiConnector.addCard(card);
+        }
+
+        // Update modified cards
+        for (const card of diff.modified) {
+            await this.ankiConnector.updateCard(card);
+        }
+
+        // Delete removed cards
+        for (const cardId of diff.deleted) {
+            await this.ankiConnector.deleteCard(cardId);
+        }
+    }
+}

@@ -1,14 +1,14 @@
 {
   "name": "zotero-plugin-template",
   "type": "module",
-  "version": "3.1.0",
-  "description": "Zotero Plugin Template",
+  "version": "3.1.4",
+  "description": "Effective modified time, Ankify",
   "config": {
-    "addonName": "Zotero Plugin Template",
-    "addonID": "addontemplate@euclpts.com",
-    "addonRef": "addontemplate",
-    "addonInstance": "AddonTemplate",
-    "prefsPrefix": "extensions.zotero.addontemplate"
+    "addonName": "MyToolkit",
+    "addonID": "my-util@example.com",
+    "addonRef": "myutil",
+    "addonInstance": "MyUtil",
+    "prefsPrefix": "extensions.zotero.myutil"
   },
   "repository": {
     "type": "git",

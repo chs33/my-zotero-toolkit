@@ -2,6 +2,8 @@ import { config } from "../package.json";
 import { ColumnOptions, DialogHelper } from "zotero-plugin-toolkit";
 import hooks from "./hooks";
 import { createZToolkit } from "./utils/ztoolkit";
+import { AnkiSyncManager } from "./modules/ankiSync";
+import { UIManager } from "./modules/ui";
 
 class Addon {
   public data: {
@@ -20,6 +22,9 @@ class Addon {
       rows: Array<{ [dataKey: string]: string }>;
     };
     dialog?: DialogHelper;
+    // Anki Sync components
+    syncManager?: AnkiSyncManager;
+    uiManager?: UIManager;
   };
   // Lifecycle hooks
   public hooks: typeof hooks;
