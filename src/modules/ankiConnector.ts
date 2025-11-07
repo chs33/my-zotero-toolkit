@@ -9,7 +9,34 @@ interface AnkiResponse<T = any> {
 export class AnkiConnector {
     private baseUrl = "http://localhost:8765";
     private deckName = "Zotero";
+    private noteTypeName = "Zotero";
     private linkStylesInjected = false;
+    private noteTypeCss = `body {
+        margin: 0;
+    }
+
+    #qa {
+        margin: 0;
+        padding: 0;
+    }
+
+    .card {
+        font-family: arial;
+        font-size: 20px;
+        text-align: left;
+        color: black;
+        background-color: white;
+        padding: 12px 16px;
+        box-sizing: border-box;
+    }
+
+    .zotero-link {
+        margin-top: 20px;
+        padding-top: 10px;
+        border-top: 1px solid #ddd;
+        font-size: 0.8em;
+        color: #666;
+    }`;
 
     /**
      * Test connection to AnkiConnect
@@ -40,7 +67,7 @@ export class AnkiConnector {
         await this.invoke("addNote", {
             note: {
                 deckName: this.deckName,
-                modelName: "Zotero",
+                modelName: this.noteTypeName,
                 fields: {
                     Front: frontWithLink,
                     Back: backFormatted,
@@ -58,7 +85,7 @@ export class AnkiConnector {
      */
     async updateCard(card: CardData): Promise<void> {
         const noteIds = await this.invoke("findNotes", {
-            query: `"note:Zotero" "ZoteroCardID:${card.id}"`
+            query: `"note:${this.noteTypeName}" "ZoteroCardID:${card.id}"`
         });
 
         if (noteIds && noteIds.length > 0) {
@@ -153,7 +180,7 @@ export class AnkiConnector {
 
                 return this.wrapLinkContent({
                     left: parentLinkHtml,
-                    right: `<a href="${link}">➡️</a>`,
+                    right: `<a href="${link}">⏬</a>`,
                 });
 
             } else if (item.isNote()) {
@@ -214,7 +241,7 @@ export class AnkiConnector {
 
         return this.wrapLinkContent({
             left: parentLinkHtml,
-            right: `<a href="${link}">➡️</a>`,
+            right: `<a href="${link}">⏬</a>`,
         });
     }
 
@@ -233,7 +260,7 @@ export class AnkiConnector {
     }): string {
         const styleSnippet = this.linkStylesInjected
             ? ""
-            : `<style>.zotero-link{border-top:none !important;padding-top:0 !important;margin-top:0 !important;} .zotero-link-bar{border-bottom:1px solid rgba(0,0,0,0.08);padding-bottom:8px;margin-bottom:12px;}</style>`;
+            : `<style>body{margin:0 !important;}#qa{margin:0 !important;padding:0 !important;} .card{padding:12px 16px !important;box-sizing:border-box;} .zotero-link{border-top:none !important;padding-top:0 !important;margin-top:0 !important;} .zotero-link-bar{border-bottom:1px solid rgba(0,0,0,0.08);padding-bottom:8px;margin-bottom:12px;}</style>`;
         this.linkStylesInjected = true;
 
         const leftContent = content.left ?? "";
@@ -357,7 +384,7 @@ export class AnkiConnector {
      */
     async deleteCard(cardId: string): Promise<void> {
         const noteIds = await this.invoke("findNotes", {
-            query: `"note:Zotero" "ZoteroCardID:${cardId}"`
+            query: `"note:${this.noteTypeName}" "ZoteroCardID:${cardId}"`
         });
 
         if (noteIds && noteIds.length > 0) {
@@ -383,28 +410,13 @@ export class AnkiConnector {
     async ensureNoteType(): Promise<void> {
         const modelNames = await this.invoke("modelNames");
 
-        if (!modelNames.includes("Zotero")) {
+        if (!modelNames.includes(this.noteTypeName)) {
             ztoolkit.log("[AnkiConnector] Creating Zotero note type...");
 
             await this.invoke("createModel", {
-                modelName: "Zotero",
+                modelName: this.noteTypeName,
                 inOrderFields: ["Front", "Back", "ZoteroCardID", "ZoteroLink"],
-                css: `.card {
-                    font-family: arial;
-                    font-size: 20px;
-                    text-align: left;
-                    color: black;
-                    background-color: white;
-                    padding: 20px;
-                    }
-
-                    .zotero-link {
-                    margin-top: 20px;
-                    padding-top: 10px;
-                    border-top: 1px solid #ddd;
-                    font-size: 0.8em;
-                    color: #666;
-                    }`,
+                css: this.noteTypeCss,
                 cardTemplates: [
                     {
                         Name: "Card 1",
@@ -415,6 +427,23 @@ export class AnkiConnector {
             });
 
             ztoolkit.log("[AnkiConnector] Zotero note type created");
+        }
+
+        await this.updateNoteTypeStyling();
+    }
+
+    private async updateNoteTypeStyling(): Promise<void> {
+        try {
+            await this.invoke("updateModelStyling", {
+                model: {
+                    name: this.noteTypeName,
+                    css: this.noteTypeCss,
+                },
+            });
+        } catch (err) {
+            ztoolkit.log(
+                `[AnkiConnector] Failed to update note type styling: ${err}`,
+            );
         }
     }
 
