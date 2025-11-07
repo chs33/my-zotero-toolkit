@@ -9,6 +9,7 @@ interface AnkiResponse<T = any> {
 export class AnkiConnector {
     private baseUrl = "http://localhost:8765";
     private deckName = "Zotero";
+    private linkStylesInjected = false;
 
     /**
      * Test connection to AnkiConnect
@@ -31,8 +32,10 @@ export class AnkiConnector {
         const backFormatted = this.formatMath(card.answer);
 
         // Add Zotero link to the FRONT (now async)
+        this.linkStylesInjected = false;
         const zoteroLink = await this.getZoteroLink(card.itemKey, card.itemId);
-        const frontWithLink = frontFormatted + zoteroLink;
+        const frontWithLink = zoteroLink + frontFormatted;
+        const noteTags = await this.getAnkiTags(card.itemId);
 
         await this.invoke("addNote", {
             note: {
@@ -43,7 +46,7 @@ export class AnkiConnector {
                     Back: backFormatted,
                     ZoteroCardID: card.id
                 },
-                tags: ["zotero"],
+                tags: noteTags,
                 options: {
                     allowDuplicate: false,
                 },
@@ -63,10 +66,12 @@ export class AnkiConnector {
             const backFormatted = this.formatMath(card.answer);
 
             // Add Zotero link to the FRONT (now async)
+            this.linkStylesInjected = false;
             const zoteroLink = await this.getZoteroLink(card.itemKey, card.itemId);
-            const frontWithLink = frontFormatted + zoteroLink;
+            const frontWithLink = zoteroLink + frontFormatted;
+            const noteTags = await this.getAnkiTags(card.itemId);
 
-            await this.invoke("updateNoteFields", {
+            await this.invoke("updateNote", {
                 note: {
                     id: noteIds[0],
                     fields: {
@@ -74,6 +79,7 @@ export class AnkiConnector {
                         Back: backFormatted,
                         ZoteroCardID: card.id
                     },
+                    tags: noteTags,
                 },
             });
         } else {
@@ -95,7 +101,17 @@ export class AnkiConnector {
             const item = await Zotero.Items.getAsync(itemId);
 
             if (!item) {
-                return this.getSelectLink(itemKey);
+                return await this.getSelectLink(itemKey);
+            }
+
+            if (typeof item.loadAllData === "function") {
+                try {
+                    await item.loadAllData(true);
+                } catch (err) {
+                    ztoolkit.log(
+                        `[AnkiConnector] Failed to load item data for ${itemId}: ${err}`,
+                    );
+                }
             }
 
             if (item.isAnnotation()) {
@@ -104,12 +120,22 @@ export class AnkiConnector {
 
                 // Type guard: check if parentID is a valid number
                 if (!parentID || typeof parentID !== 'number') {
-                    return this.getSelectLink(itemKey);
+                    return await this.getSelectLink(itemKey, item);
                 }
 
-                const parentItem = Zotero.Items.get(parentID);
+                const parentItem = await Zotero.Items.getAsync(parentID);
                 if (!parentItem) {
-                    return this.getSelectLink(itemKey);
+                    return await this.getSelectLink(itemKey, item);
+                }
+
+                if (typeof parentItem.loadAllData === "function") {
+                    try {
+                        await parentItem.loadAllData(true);
+                    } catch (err) {
+                        ztoolkit.log(
+                            `[AnkiConnector] Failed to load parent item data for ${parentID}: ${err}`,
+                        );
+                    }
                 }
 
                 const parentKey = parentItem.key;
@@ -121,7 +147,14 @@ export class AnkiConnector {
                     link += `&page=${page}`;
                 }
 
-                return `<hr style="margin-top: 15px; border: none; border-top: 1px solid #ddd;"><p style="font-size: 0.75em; color: #666; margin-top: 10px;"><a href="${link}">📄 Open PDF at annotation</a></p>`;
+                const parentForDisplay =
+                    (await this.resolveParent(parentItem)) ?? parentItem;
+                const parentLinkHtml = this.buildLinkedTitle(parentForDisplay);
+
+                return this.wrapLinkContent({
+                    left: parentLinkHtml,
+                    right: `<a href="${link}">➡️</a>`,
+                });
 
             } else if (item.isNote()) {
                 // For notes: check if it has a parent (child note)
@@ -129,22 +162,38 @@ export class AnkiConnector {
 
                 // Type guard: check if parentID is a valid number
                 if (parentID && typeof parentID === 'number') {
-                    const parentItem = Zotero.Items.get(parentID);
+                    const parentItem = await Zotero.Items.getAsync(parentID);
 
                     if (parentItem && parentItem.isPDFAttachment()) {
                         // Child note of a PDF - open the PDF
+                        if (typeof parentItem.loadAllData === "function") {
+                            try {
+                                await parentItem.loadAllData(true);
+                            } catch (err) {
+                                ztoolkit.log(
+                                    `[AnkiConnector] Failed to load parent PDF data for ${parentID}: ${err}`,
+                                );
+                            }
+                        }
+
                         const parentKey = parentItem.key;
                         const link = `zotero://open-pdf/library/items/${parentKey}`;
-                        return `<hr style="margin-top: 15px; border: none; border-top: 1px solid #ddd;"><p style="font-size: 0.75em; color: #666; margin-top: 10px;"><a href="${link}">📄 Open PDF</a> | <a href="zotero://select/library/items/${itemKey}">📝 Open note</a></p>`;
+                        const parentForDisplay =
+                            (await this.resolveParent(parentItem)) ?? parentItem;
+                        const parentLinkHtml = this.buildLinkedTitle(parentForDisplay);
+                        return this.wrapLinkContent({
+                            left: parentLinkHtml,
+                            right: `<span style="display: inline-flex; gap: 6px;"><a href="${link}">📄</a><a href="zotero://select/library/items/${itemKey}">📝</a></span>`,
+                        });
                     }
                 }
 
                 // Standalone note - use select link
-                return this.getSelectLink(itemKey);
+                return this.getSelectLink(itemKey, item);
 
             } else {
                 // Other item types
-                return this.getSelectLink(itemKey);
+                return this.getSelectLink(itemKey, item);
             }
         } catch (e) {
             ztoolkit.log(`[AnkiConnector] Error generating link: ${e}`);
@@ -155,11 +204,152 @@ export class AnkiConnector {
     /**
      * Generate simple select link
      */
-    private getSelectLink(itemKey: string): string {
+    private async getSelectLink(
+        itemKey: string,
+        item?: Zotero.Item | null,
+    ): Promise<string> {
         const link = `zotero://select/library/items/${itemKey}`;
-        return `<hr style="margin-top: 15px; border: none; border-top: 1px solid #ddd;"><p style="font-size: 0.75em; color: #666; margin-top: 10px;"><a href="${link}">📎 Open in Zotero</a></p>`;
+        const parentForDisplay = item ? await this.resolveParent(item) : null;
+        const parentLinkHtml = this.buildLinkedTitle(parentForDisplay);
+
+        return this.wrapLinkContent({
+            left: parentLinkHtml,
+            right: `<a href="${link}">➡️</a>`,
+        });
     }
 
+    private escapeHtml(text: string): string {
+        return text
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#39;");
+    }
+
+    private wrapLinkContent(content: {
+        left?: string | null;
+        right: string;
+    }): string {
+        const styleSnippet = this.linkStylesInjected
+            ? ""
+            : `<style>.zotero-link{border-top:none !important;padding-top:0 !important;margin-top:0 !important;} .zotero-link-bar{border-bottom:1px solid rgba(0,0,0,0.08);padding-bottom:8px;margin-bottom:12px;}</style>`;
+        this.linkStylesInjected = true;
+
+        const leftContent = content.left ?? "";
+        const left =
+            `<span style="flex: 1 1 auto; min-width: 0;">${leftContent}</span>`;
+        const right = `<span style="display: inline-flex; gap: 6px; align-items: center; justify-content: flex-end;">${content.right}</span>`;
+        return `${styleSnippet}<div class="zotero-link-bar" style="margin-bottom: 12px; padding-bottom: 8px; font-size: 0.7em; color: #666; display: flex; align-items: center; gap: 6px; justify-content: space-between;">${left}${right}</div>`;
+    }
+
+    private async resolveParent(
+        item: Zotero.Item | null | undefined,
+    ): Promise<Zotero.Item | null> {
+        if (!item) {
+            return null;
+        }
+
+        try {
+            if (typeof item.loadAllData === "function") {
+                await item.loadAllData(true);
+            }
+        } catch (err) {
+            ztoolkit.log(
+                `[AnkiConnector] Failed to fully load item ${item.id}: ${err}`,
+            );
+        }
+
+        if (item.parentItem && item.parentItem !== item) {
+            return item.parentItem;
+        }
+
+        const topLevel = item.topLevelItem;
+        if (topLevel && topLevel !== item) {
+            return topLevel;
+        }
+
+        const parentID = item.parentItemID;
+        if (parentID && typeof parentID === "number") {
+            try {
+                const parentItem = await Zotero.Items.getAsync(parentID);
+                if (parentItem) {
+                    if (typeof parentItem.loadAllData === "function") {
+                        await parentItem.loadAllData(true);
+                    }
+
+                    if (parentItem.parentItem && parentItem.parentItem !== parentItem) {
+                        return parentItem.parentItem;
+                    }
+
+                    if (parentItem.topLevelItem && parentItem.topLevelItem !== parentItem) {
+                        return parentItem.topLevelItem;
+                    }
+
+                    return parentItem;
+                }
+            } catch (err) {
+                ztoolkit.log(
+                    `[AnkiConnector] Failed to resolve parent item ${parentID}: ${err}`,
+                );
+            }
+        }
+
+        return null;
+    }
+
+    private buildLinkedTitle(parentItem: Zotero.Item | null | undefined): string {
+        if (!parentItem) {
+            return "";
+        }
+
+        const parentKey = parentItem.key;
+        const parentLink = `zotero://select/library/items/${parentKey}`;
+        let parentTitle = "";
+
+        if (typeof parentItem.getDisplayTitle === "function") {
+            parentTitle = parentItem.getDisplayTitle();
+        } else if (typeof parentItem.getField === "function") {
+            parentTitle = parentItem.getField("title", false, true) ?? "";
+        }
+
+        parentTitle = parentTitle ? this.escapeHtml(String(parentTitle)) : "";
+
+        if (!parentTitle) {
+            return "";
+        }
+
+        return `<a href="${parentLink}" style="font-weight: 500;">${parentTitle}</a>`;
+    }
+
+    private async getAnkiTags(itemId: string): Promise<string[]> {
+        const tags = new Set<string>();
+
+        try {
+            const item = await Zotero.Items.getAsync(itemId);
+            if (item && typeof item.getTags === "function") {
+                const zoteroTags = item.getTags();
+                for (const tag of zoteroTags) {
+                    const tagName = (tag?.tag ?? "").trim();
+                    if (!tagName) {
+                        continue;
+                    }
+
+                    if (tagName.toLowerCase() === "card") {
+                        continue;
+                    }
+
+                    tags.add(tagName);
+                }
+            }
+        } catch (err) {
+            ztoolkit.log(
+                `[AnkiConnector] Failed to retrieve tags for item ${itemId}: ${err}`,
+            );
+        }
+
+        return Array.from(tags);
+    }
 
 
     /**
@@ -219,7 +409,7 @@ export class AnkiConnector {
                     {
                         Name: "Card 1",
                         Front: "{{Front}}",
-                        Back: "{{FrontSide}}\n\n<hr id=answer>\n\n{{Back}}\n\n<div class='zotero-link'>{{ZoteroLink}}</div>"
+                        Back: "{{FrontSide}}\n\n{{Back}}\n\n<div class='zotero-link'>{{ZoteroLink}}</div>"
                     }
                 ]
             });

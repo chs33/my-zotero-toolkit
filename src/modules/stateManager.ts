@@ -52,8 +52,18 @@ export class StateManager {
         return this.state;
     }
 
-    updateState(cards: Map<string, number>): void {
+    updateState(cards: Map<string, number>, deleted: string[] = []): void {
+        const mergedCards = { ...this.state.cards };
+
+        for (const cardId of deleted) {
+            delete mergedCards[cardId];
+        }
+
+        for (const [cardId, lastModified] of cards.entries()) {
+            mergedCards[cardId] = lastModified;
+        }
+
         this.state.lastSyncTime = Date.now();
-        this.state.cards = Object.fromEntries(cards);
+        this.state.cards = mergedCards;
     }
 }

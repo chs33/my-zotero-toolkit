@@ -122,9 +122,9 @@ export class ConfirmDialog {
         .sync-dialog li {
           display: flex;
           align-items: center;
-          gap: 12px;
-          margin-bottom: 6px;
-          padding: 6px 10px;
+          gap: 8px;
+          margin-bottom: 4px;
+          padding: 5px 6px;
           border-radius: 4px;
         }
         .sync-dialog .card-new {

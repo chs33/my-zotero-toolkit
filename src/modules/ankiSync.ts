@@ -83,7 +83,7 @@ export class AnkiSyncManager {
             const cardMap = new Map(
                 parseResult.cards.map((c) => [c.id, c.lastModified])
             );
-            this.stateManager.updateState(cardMap);
+            this.stateManager.updateState(cardMap, diff.deleted);
             await this.stateManager.save();
             const win = Zotero.getMainWindow();
             Zotero.alert(win,
