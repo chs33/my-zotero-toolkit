@@ -80,38 +80,53 @@ export class AnkiConnector {
             },
         });
     }
+
     /**
      * Update an existing card
      */
-    async updateCard(card: CardData): Promise<void> {
-        const noteIds = await this.invoke("findNotes", {
-            query: `"note:${this.noteTypeName}" "ZoteroCardID:${card.id}"`
-        });
+    async updateCard(card: CardData, existingNoteId?: number): Promise<void> {
+        const noteId = existingNoteId ?? await this.findExistingNoteId(card.id);
 
-        if (noteIds && noteIds.length > 0) {
-            const frontFormatted = this.formatMath(card.question);
-            const backFormatted = this.formatMath(card.answer);
-
-            // Add Zotero link to the FRONT (now async)
-            this.linkStylesInjected = false;
-            const zoteroLink = await this.getZoteroLink(card.itemKey, card.itemId);
-            const frontWithLink = zoteroLink + frontFormatted;
-            const noteTags = await this.getAnkiTags(card.itemId);
-
-            await this.invoke("updateNote", {
-                note: {
-                    id: noteIds[0],
-                    fields: {
-                        Front: frontWithLink,
-                        Back: backFormatted,
-                        ZoteroCardID: card.id
-                    },
-                    tags: noteTags,
-                },
-            });
-        } else {
+        if (!noteId) {
             await this.addCard(card);
+            return;
         }
+
+        const frontFormatted = this.formatMath(card.question);
+        const backFormatted = this.formatMath(card.answer);
+
+        // Add Zotero link to the FRONT (now async)
+        this.linkStylesInjected = false;
+        const zoteroLink = await this.getZoteroLink(card.itemKey, card.itemId);
+        const frontWithLink = zoteroLink + frontFormatted;
+        const noteTags = await this.getAnkiTags(card.itemId);
+
+        await this.invoke("updateNote", {
+            note: {
+                id: noteId,
+                fields: {
+                    Front: frontWithLink,
+                    Back: backFormatted,
+                    ZoteroCardID: card.id
+                },
+                tags: noteTags,
+            },
+        });
+    }
+
+    /**
+     * Add or update depending on whether the note already exists
+     * @returns true if the card existed and was updated, false if a new note was added
+     */
+    async upsertCard(card: CardData): Promise<boolean> {
+        const existingNoteId = await this.findExistingNoteId(card.id);
+        if (existingNoteId) {
+            await this.updateCard(card, existingNoteId);
+            return true;
+        }
+
+        await this.addCard(card);
+        return false;
     }
     /**
      * Generate Zotero URI link for an item
@@ -378,14 +393,26 @@ export class AnkiConnector {
         return Array.from(tags);
     }
 
+    private async findNotesByCardId(cardId: string): Promise<number[]> {
+        return await this.invoke<number[]>("findNotes", {
+            query: `"note:${this.noteTypeName}" "ZoteroCardID:${cardId}"`
+        });
+    }
+
+    private async findExistingNoteId(cardId: string): Promise<number | null> {
+        const noteIds = await this.findNotesByCardId(cardId);
+        if (noteIds && noteIds.length > 0) {
+            return noteIds[0];
+        }
+        return null;
+    }
+
 
     /**
      * Delete a card from Anki
      */
     async deleteCard(cardId: string): Promise<void> {
-        const noteIds = await this.invoke("findNotes", {
-            query: `"note:${this.noteTypeName}" "ZoteroCardID:${cardId}"`
-        });
+        const noteIds = await this.findNotesByCardId(cardId);
 
         if (noteIds && noteIds.length > 0) {
             await this.invoke("deleteNotes", {

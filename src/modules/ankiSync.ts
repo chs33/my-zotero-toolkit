@@ -8,6 +8,10 @@ import { StateManager } from "./stateManager";
 import { AnkiConnector } from "./ankiConnector";
 import { ConfirmDialog } from "./confirmDialog";
 
+interface SyncStats {
+    newCardsUpdated: number;
+}
+
 export class AnkiSyncManager {
     private parser: CardParser;
     private collector: ItemCollector;
@@ -77,7 +81,7 @@ export class AnkiSyncManager {
 
             // NO MORE WRITEBACK TO ZOTERO!
             // Just sync with Anki
-            await this.syncToAnki(diff);
+            const syncStats = await this.syncToAnki(diff);
 
             // Update sync state
             const cardMap = new Map(
@@ -86,9 +90,13 @@ export class AnkiSyncManager {
             this.stateManager.updateState(cardMap, diff.deleted);
             await this.stateManager.save();
             const win = Zotero.getMainWindow();
-            Zotero.alert(win,
+            const existingNotice = syncStats.newCardsUpdated > 0
+                ? ` (${syncStats.newCardsUpdated} already existed in Anki and were updated instead)`
+                : "";
+            Zotero.alert(
+                win,
                 "Sync Complete",
-                `Synced ${diff.new.length} new, ${diff.modified.length} modified, ${diff.deleted.length} deleted cards.`
+                `Synced ${diff.new.length} new${existingNotice}, ${diff.modified.length} modified, ${diff.deleted.length} deleted cards.`
             );
         } catch (e) {
             const win = Zotero.getMainWindow();
@@ -121,10 +129,15 @@ export class AnkiSyncManager {
     /**
      * Sync changes to Anki
      */
-    private async syncToAnki(diff: DiffResult): Promise<void> {
+    private async syncToAnki(diff: DiffResult): Promise<SyncStats> {
+        let newCardsUpdated = 0;
+
         // Add new cards
         for (const card of diff.new) {
-            await this.ankiConnector.addCard(card);
+            const existed = await this.ankiConnector.upsertCard(card);
+            if (existed) {
+                newCardsUpdated++;
+            }
         }
 
         // Update modified cards
@@ -136,5 +149,7 @@ export class AnkiSyncManager {
         for (const cardId of diff.deleted) {
             await this.ankiConnector.deleteCard(cardId);
         }
+
+        return { newCardsUpdated };
     }
 }
