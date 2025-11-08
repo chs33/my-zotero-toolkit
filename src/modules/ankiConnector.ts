@@ -10,6 +10,14 @@ export class AnkiConnector {
     private baseUrl = "http://localhost:8765";
     private deckName = "Zotero";
     private noteTypeName = "Zotero";
+    private allowedLinkProtocols = [
+        "http:",
+        "https:",
+        "mailto:",
+        "zotero:",
+        "zotero-select:",
+        "zotero-open-pdf:",
+    ];
     private linkStylesInjected = false;
     private noteTypeCss = `body {
         margin: 0;
@@ -26,8 +34,115 @@ export class AnkiConnector {
         text-align: left;
         color: black;
         background-color: white;
-        padding: 12px 16px;
+        padding: 16px 20px;
         box-sizing: border-box;
+    }
+
+    a:link {
+        color: purple;
+    }
+
+    .text {
+        font-size: 20px !important;
+    }
+
+    .cloze {
+        font-weight: normal !important;
+        color: blue !important;
+        font-size: 20px;
+    }
+
+    b {
+        color: red !important;
+    }
+
+    i {
+        color: green !important;
+    }
+
+    .anki-line {
+        margin-bottom: 10px;
+        line-height: 1.45;
+    }
+
+    .anki-line--spacer {
+        margin-bottom: 16px;
+    }
+
+    .anki-answer-list {
+        margin: 12px 0 0 1.2em;
+        padding: 0;
+        list-style-type: disc;
+    }
+
+    .anki-answer-list li {
+        margin-bottom: 8px;
+        line-height: 1.45;
+    }
+
+    .anki-answer-text {
+        font-size: 20px;
+    }
+
+    .card code {
+        background-color: #f1f3f5;
+        border-radius: 6px;
+        padding: 2px 6px;
+        font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+        font-size: 0.9em;
+    }
+
+    .anki-line--code,
+    .anki-answer-item--code {
+        list-style: none;
+        margin-left: 0;
+        display: block;
+        background-color: #f5f5f5;
+        border-radius: 14px;
+        padding: 12px 16px;
+        border: 1px solid rgba(0, 0, 0, 0.05);
+    }
+
+    .anki-line--code {
+        margin-bottom: 12px;
+    }
+
+    .anki-line--code + .anki-line--code,
+    .anki-answer-item--code + .anki-answer-item--code {
+        margin-top: 12px;
+    }
+
+    .anki-line--code pre,
+    .anki-line--code code,
+    .anki-answer-item--code pre,
+    .anki-answer-item--code code {
+        background: transparent;
+        border: none;
+        padding: 0;
+        margin: 0;
+        font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+        font-size: 0.9em;
+        line-height: 1.5;
+        overflow-x: auto;
+        white-space: pre-wrap;
+        display: block;
+    }
+
+    .anki-bubble {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        background-color: #f1f3f5;
+        color: #444;
+        border-radius: 999px;
+        padding: 4px 12px;
+        font-size: 0.85em;
+        font-weight: 500;
+    }
+
+    .anki-bubble a {
+        color: inherit;
+        text-decoration: none;
     }
 
     .zotero-link {
@@ -36,6 +151,33 @@ export class AnkiConnector {
         border-top: 1px solid #ddd;
         font-size: 0.8em;
         color: #666;
+    }
+
+    .mobile .card {
+        font-family: arial;
+        font-size: 20px;
+        color: black;
+        text-align: left;
+        background-color: white;
+        padding: 16px 20px;
+        box-sizing: border-box;
+    }
+
+    .mobile .cloze {
+        font-weight: normal !important;
+        color: blue !important;
+    }
+
+    .mobile b {
+        color: red;
+    }
+
+    .mobile .anki-line {
+        margin-bottom: 10px;
+    }
+
+    .mobile .anki-answer-list li {
+        margin-bottom: 8px;
     }`;
 
     /**
@@ -55,8 +197,8 @@ export class AnkiConnector {
      */
 
     async addCard(card: CardData): Promise<void> {
-        const frontFormatted = this.formatMath(card.question);
-        const backFormatted = this.formatMath(card.answer);
+        const frontFormatted = this.formatQuestionField(card.question);
+        const backFormatted = this.formatAnswerField(card.answer);
 
         // Add Zotero link to the FRONT (now async)
         this.linkStylesInjected = false;
@@ -92,8 +234,8 @@ export class AnkiConnector {
             return;
         }
 
-        const frontFormatted = this.formatMath(card.question);
-        const backFormatted = this.formatMath(card.answer);
+        const frontFormatted = this.formatQuestionField(card.question);
+        const backFormatted = this.formatAnswerField(card.answer);
 
         // Add Zotero link to the FRONT (now async)
         this.linkStylesInjected = false;
@@ -195,7 +337,7 @@ export class AnkiConnector {
 
                 return this.wrapLinkContent({
                     left: parentLinkHtml,
-                    right: `<a href="${link}">⏬</a>`,
+                    right: `<a href="${link}">➡️</a>`,
                 });
 
             } else if (item.isNote()) {
@@ -256,8 +398,139 @@ export class AnkiConnector {
 
         return this.wrapLinkContent({
             left: parentLinkHtml,
-            right: `<a href="${link}">⏬</a>`,
+            right: `<a href="${link}">➡️</a>`,
         });
+    }
+
+    private formatQuestionField(question: string): string {
+        const formatted = this.formatMath(question ?? "");
+        return this.renderLineBlocks(formatted);
+    }
+
+    private formatAnswerField(answer: string): string {
+        const formatted = this.formatMath(answer ?? "");
+        const normalized = formatted
+            .replace(/<br\s*\/?>/gi, "\n")
+            .replace(/\r\n/g, "\n");
+        const { processed, blocks } = this.extractCodeBlocks(normalized);
+        const lines = processed
+            .split("\n")
+            .map((line) => line.trim())
+            .filter((line) => line.length > 0);
+
+        if (lines.length === 0) {
+            return "";
+        }
+
+        const items = lines
+            .map((line) => {
+                if (blocks.has(line)) {
+                    const blockHtml = this.sanitizeAllowedHtml(blocks.get(line) ?? "");
+                    return `<li class="anki-answer-item anki-answer-item--code">${blockHtml}</li>`;
+                }
+
+                return `<li><span class="anki-answer-text">${this.sanitizeAllowedHtml(line)}</span></li>`;
+            })
+            .join("");
+
+        return `<ul class="anki-answer-list">${items}</ul>`;
+    }
+
+    private renderLineBlocks(text: string): string {
+        if (!text) {
+            return "";
+        }
+
+        const normalized = text
+            .replace(/<br\s*\/?>/gi, "\n")
+            .replace(/\r\n/g, "\n");
+        const { processed, blocks } = this.extractCodeBlocks(normalized);
+        const lines = processed.split("\n");
+        return lines
+            .map((line) => {
+                const trimmed = line.trim();
+                if (!trimmed) {
+                    return `<div class="anki-line anki-line--spacer"></div>`;
+                }
+
+                if (blocks.has(trimmed)) {
+                    const blockHtml = this.sanitizeAllowedHtml(blocks.get(trimmed) ?? "");
+                    return `<div class="anki-line anki-line--code">${blockHtml}</div>`;
+                }
+
+                return `<div class="anki-line">${this.sanitizeAllowedHtml(trimmed)}</div>`;
+            })
+            .join("");
+    }
+
+    private extractCodeBlocks(text: string): {
+        processed: string;
+        blocks: Map<string, string>;
+    } {
+        const blocks = new Map<string, string>();
+        let counter = 0;
+        const replaceBlock = (match: string) => {
+            const token = `__CODE_BLOCK_${counter++}__`;
+            blocks.set(token, match);
+            return `\n${token}\n`;
+        };
+
+        let processed = text.replace(/```[\s\S]*?```/g, replaceBlock);
+        processed = processed.replace(/<pre><code>[\s\S]*?<\/code><\/pre>/gi, replaceBlock);
+        processed = processed.replace(/<code>([\s\S]*?)<\/code>/gi, (match, inner) => {
+            const trimmedInner = inner.trim();
+            if (!trimmedInner.includes("\n")) {
+                return match;
+            }
+            const block = `<pre><code>${trimmedInner}</code></pre>`;
+            return replaceBlock(block);
+        });
+        return { processed, blocks };
+    }
+
+    private sanitizeAllowedHtml(text: string): string {
+        if (!text) {
+            return "";
+        }
+
+        const placeholders: string[] = [];
+        let result = text.replace(
+            /<(\/?)(b|i|code|pre|a)([^>]*)?>/gi,
+            (_, slash, tag, attrs = "") => {
+                const normalizedTag = (tag as string).toLowerCase();
+                const token = `__ALLOWED_TAG_${placeholders.length}__`;
+                if (slash) {
+                    placeholders.push(`</${normalizedTag}>`);
+                    return token;
+                }
+
+                if (normalizedTag === "a") {
+                    const hrefMatch = attrs.match(/href\s*=\s*("([^"]+)"|'([^']+)'|([^\s>]+))/i);
+                    const href = hrefMatch
+                        ? hrefMatch[2] ?? hrefMatch[3] ?? hrefMatch[4] ?? ""
+                        : "";
+                    if (!this.isAllowedHref(href)) {
+                        placeholders.push("");
+                        return token;
+                    }
+                    const safeHref = this.escapeHtmlAttribute(href.trim());
+                    placeholders.push(`<a href="${safeHref}">`);
+                    return token;
+                }
+
+                placeholders.push(`<${normalizedTag}>`);
+                return token;
+            },
+        );
+
+        result = this.escapeHtml(result);
+
+        placeholders.forEach((tag, idx) => {
+            const token = `__ALLOWED_TAG_${idx}__`;
+            result = result.split(token).join(tag);
+        });
+
+        return result;
     }
 
     private escapeHtml(text: string): string {
@@ -269,16 +542,62 @@ export class AnkiConnector {
             .replace(/'/g, "&#39;");
     }
 
+    private escapeHtmlAttribute(text: string): string {
+        return text
+            .replace(/&/g, "&amp;")
+            .replace(/"/g, "&quot;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;");
+    }
+
+    private isAllowedHref(href: string): boolean {
+        if (!href) {
+            return false;
+        }
+
+        const lower = href.trim().toLowerCase();
+        return this.allowedLinkProtocols.some((protocol) =>
+            lower.startsWith(protocol),
+        );
+    }
+
     private wrapLinkContent(content: {
         left?: string | null;
         right: string;
     }): string {
         const styleSnippet = this.linkStylesInjected
             ? ""
-            : `<style>body{margin:0 !important;}#qa{margin:0 !important;padding:0 !important;} .card{padding:12px 16px !important;box-sizing:border-box;} .zotero-link{border-top:none !important;padding-top:0 !important;margin-top:0 !important;} .zotero-link-bar{border-bottom:1px solid rgba(0,0,0,0.08);padding-bottom:8px;margin-bottom:12px;}</style>`;
+            : `<style>
+                body{margin:0!important;}
+                #qa{margin:0!important;padding:0!important;}
+                .card{font-family:arial;font-size:20px;text-align:left;color:#000;background:#fff;padding:16px 20px;box-sizing:border-box;}
+                .mobile .card{font-family:arial;font-size:20px;text-align:left;color:#000;background:#fff;padding:16px 20px;box-sizing:border-box;}
+                a:link{color:purple;}
+                .text{font-size:20px!important;}
+                .cloze{font-weight:normal!important;color:blue!important;font-size:20px;}
+                b{color:red!important;}
+                i{color:green!important;}
+                .anki-line{margin-bottom:10px;line-height:1.45;}
+                .anki-line--spacer{margin-bottom:16px;}
+                .card code{background:#f1f3f5;border-radius:6px;padding:2px 6px;font-family:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;font-size:0.9em;}
+                .anki-line--code,.anki-answer-item--code{list-style:none;margin-left:0;display:block;background:#f5f5f5;border-radius:14px;padding:12px 16px;border:1px solid rgba(0,0,0,0.05);}
+                .anki-line--code{margin-bottom:12px;}
+                .anki-line--code + .anki-line--code,.anki-answer-item--code + .anki-answer-item--code{margin-top:12px;}
+                .anki-line--code pre,.anki-line--code code,.anki-answer-item--code pre,.anki-answer-item--code code{background:transparent;border:none;padding:0;margin:0;font-family:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;font-size:0.9em;line-height:1.5;overflow-x:auto;white-space:pre-wrap;display:block;}
+                .anki-answer-list{margin:12px 0 0 1.2em;padding:0;list-style-type:disc;}
+                .anki-answer-list li{margin-bottom:8px;line-height:1.45;}
+                .anki-answer-text{font-size:20px;}
+                .anki-bubble{display:inline-flex;align-items:center;gap:6px;background:#f1f3f5;color:#444;border-radius:999px;padding:4px 12px;font-size:0.85em;font-weight:500;}
+                .anki-bubble a{color:inherit;text-decoration:none;}
+                .mobile .anki-answer-list li{margin-bottom:8px;}
+                .zotero-link{border-top:none!important;padding-top:0!important;margin-top:0!important;}
+                .zotero-link-bar{border-bottom:1px solid rgba(0,0,0,0.08);padding-bottom:8px;margin-bottom:12px;}
+            </style>`;
         this.linkStylesInjected = true;
 
-        const leftContent = content.left ?? "";
+        const leftContent = content.left
+            ? `<span class="anki-bubble">${content.left}</span>`
+            : "";
         const left =
             `<span style="flex: 1 1 auto; min-width: 0;">${leftContent}</span>`;
         const right = `<span style="display: inline-flex; gap: 6px; align-items: center; justify-content: flex-end;">${content.right}</span>`;

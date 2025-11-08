@@ -54,7 +54,8 @@ export class ItemCollector {
         const lastModified = item.dateModified || Date.now();
 
         if (item.isAnnotation()) {
-            content = item.annotationComment || item.annotationText || "";
+            const raw = item.annotationComment || item.annotationText || "";
+            content = this.parser.applyMarkdownFormatting(raw);
         } else if (item.isNote()) {
             const noteHTML = item.getNote();
             content = this.parser.stripHTML(noteHTML);
