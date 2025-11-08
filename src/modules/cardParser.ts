@@ -5,7 +5,6 @@ const ANSWER_MARKER_REGEX =
     /^[\u2022\u2023\u25E6\u2043\u2219\u00B7\u2212\u2010-\u2015\-*+]\s*/;
 const ZERO_WIDTH_REGEX = /^[\u200B\u200C\u200D\uFEFF]+/;
 const LIST_ITEM_TOKEN = "__ZOTERO_LIST_ITEM__";
-const INLINE_CODE_TOKEN = (idx: number) => `\uFFF0IC${idx}\uFFF0`;
 const FENCED_CODE_TOKEN = (idx: number) => `\uFFF0FC${idx}\uFFF0`;
 const ALLOWED_URL_PROTOCOLS = ["http:", "https:", "mailto:", "zotero:", "zotero-select:", "zotero-open-pdf:"];
 
@@ -190,7 +189,6 @@ export class CardParser {
 
         let text = content;
         const blockPlaceholders: string[] = [];
-        const inlinePlaceholders: string[] = [];
 
         // Fenced code blocks ```lang ... ```
         text = text.replace(
@@ -206,9 +204,7 @@ export class CardParser {
 
         // Inline code `code`
         text = text.replace(/`([^`]+)`/g, (_, code) => {
-            const token = INLINE_CODE_TOKEN(inlinePlaceholders.length);
-            inlinePlaceholders.push(`<code>${CardParser.escapeHtml(code)}</code>`);
-            return token;
+            return `<code>${CardParser.escapeHtml(code)}</code>`;
         });
 
         // Bold **text** or __text__
@@ -220,11 +216,6 @@ export class CardParser {
         text = text.replace(/_(?!_)([^_\n]+)_/g, (_, inner) => `<i>${inner}</i>`);
 
         // Restore placeholders
-        inlinePlaceholders.forEach((value, idx) => {
-            const token = INLINE_CODE_TOKEN(idx);
-            text = text.split(token).join(value);
-        });
-
         blockPlaceholders.forEach((value, idx) => {
             const token = FENCED_CODE_TOKEN(idx);
             text = text.split(token).join(value);
