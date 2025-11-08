@@ -70,7 +70,13 @@ export class ConfirmDialog {
             });
 
         // Open dialog
-        dialogHelper.open("Confirm Anki Sync");
+        dialogHelper.open("Confirm Anki Sync", {
+            centerscreen: true,
+            resizable: true,
+            fitContent: true,
+            noDialogMode: true,
+            alwaysRaised: false,
+        });
 
         if (dialogData.unloadLock?.promise) {
             await dialogData.unloadLock.promise;
