@@ -132,8 +132,8 @@ export class AnkiConnector {
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        background-color: #f1f3f5;
-        color: #444;
+        background-color: #e6e8ff;
+        color: #7f1aa3 !important;
         border-radius: 999px;
         padding: 4px 12px;
         font-size: 0.85em;
@@ -141,7 +141,7 @@ export class AnkiConnector {
     }
 
     .anki-bubble a {
-        color: inherit;
+        color: #7f1aa3 !important;
         text-decoration: none;
     }
 
@@ -587,8 +587,8 @@ export class AnkiConnector {
                 .anki-answer-list{margin:12px 0 0 1.2em;padding:0;list-style-type:disc;}
                 .anki-answer-list li{margin-bottom:8px;line-height:1.45;}
                 .anki-answer-text{font-size:20px;}
-                .anki-bubble{display:inline-flex;align-items:center;gap:6px;background:#f1f3f5;color:#444;border-radius:999px;padding:4px 12px;font-size:0.85em;font-weight:500;}
-                .anki-bubble a{color:inherit;text-decoration:none;}
+                .anki-bubble{display:inline-flex;align-items:center;gap:6px;background:#e6e8ff;color:#7f1aa3 !important;border-radius:999px;padding:4px 12px;font-size:0.85em;font-weight:500;}
+                .anki-bubble a{color:#7f1aa3 !important;text-decoration:none;}
                 .mobile .anki-answer-list li{margin-bottom:8px;}
                 .zotero-link{border-top:none!important;padding-top:0!important;margin-top:0!important;}
                 .zotero-link-bar{border-bottom:1px solid rgba(0,0,0,0.08);padding-bottom:8px;margin-bottom:12px;}
@@ -596,7 +596,7 @@ export class AnkiConnector {
         this.linkStylesInjected = true;
 
         const leftContent = content.left
-            ? `<span class="anki-bubble">${content.left}</span>`
+            ? `<span class="anki-bubble" style="color: #8f77ff;">${content.left}</span>`
             : "";
         const left =
             `<span style="flex: 1 1 auto; min-width: 0;">${leftContent}</span>`;
