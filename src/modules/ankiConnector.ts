@@ -69,6 +69,12 @@ export class AnkiConnector {
         margin-bottom: 16px;
     }
 
+    .anki-line--math {
+        margin: 12px 0;
+        text-align: center;
+        font-size: 22px;
+    }
+
     .anki-answer-list {
         margin: 12px 0 0 1.2em;
         padding: 0;
@@ -83,6 +89,13 @@ export class AnkiConnector {
     .anki-answer-text {
         font-size: 20px;
         color: blue;
+    }
+
+    .anki-answer-text--math {
+        display: block;
+        text-align: center;
+        font-size: 22px;
+        color: inherit;
     }
 
     .card code {
@@ -410,7 +423,8 @@ export class AnkiConnector {
 
     private formatAnswerField(answer: string): string {
         const formatted = this.formatMath(answer ?? "");
-        const normalized = formatted
+        const { processed: mathProtected, blocks: mathBlocks } = this.extractMathBlocks(formatted);
+        const normalized = mathProtected
             .replace(/<br\s*\/?>/gi, "\n")
             .replace(/\r\n/g, "\n");
         const { processed, blocks } = this.extractCodeBlocks(normalized);
@@ -429,6 +443,10 @@ export class AnkiConnector {
                     const blockHtml = this.sanitizeAllowedHtml(blocks.get(line) ?? "");
                     return `<li class="anki-answer-item anki-answer-item--code">${blockHtml}</li>`;
                 }
+                if (mathBlocks.has(line)) {
+                    const mathHtml = this.escapeHtml(mathBlocks.get(line) ?? "");
+                    return `<li><span class="anki-answer-text anki-answer-text--math">${mathHtml}</span></li>`;
+                }
 
                 return `<li><span class="anki-answer-text">${this.sanitizeAllowedHtml(line)}</span></li>`;
             })
@@ -442,7 +460,8 @@ export class AnkiConnector {
             return "";
         }
 
-        const normalized = text
+        const { processed: mathProtected, blocks: mathBlocks } = this.extractMathBlocks(text);
+        const normalized = mathProtected
             .replace(/<br\s*\/?>/gi, "\n")
             .replace(/\r\n/g, "\n");
         const { processed, blocks } = this.extractCodeBlocks(normalized);
@@ -457,6 +476,10 @@ export class AnkiConnector {
                 if (blocks.has(trimmed)) {
                     const blockHtml = this.sanitizeAllowedHtml(blocks.get(trimmed) ?? "");
                     return `<div class="anki-line anki-line--code">${blockHtml}</div>`;
+                }
+                if (mathBlocks.has(trimmed)) {
+                    const mathHtml = this.escapeHtml(mathBlocks.get(trimmed) ?? "");
+                    return `<div class="anki-line anki-line--math">${mathHtml}</div>`;
                 }
 
                 return `<div class="anki-line">${this.sanitizeAllowedHtml(trimmed)}</div>`;
@@ -486,6 +509,35 @@ export class AnkiConnector {
             const block = `<pre><code>${trimmedInner}</code></pre>`;
             return replaceBlock(block);
         });
+        return { processed, blocks };
+    }
+
+    private extractMathBlocks(text: string): {
+        processed: string;
+        blocks: Map<string, string>;
+    } {
+        const blocks = new Map<string, string>();
+        let counter = 0;
+        let processed = text.replace(/\\\[[\s\S]*?\\\]/g, (match) => {
+            const token = `__MATH_BLOCK_${counter++}__`;
+            blocks.set(token, match);
+            return `\n${token}\n`;
+        });
+
+        if (blocks.size === 0) {
+            return { processed, blocks };
+        }
+
+        const mathTokenRegex =
+            /<pre[^>]*>\s*(?:<code[^>]*>)?\s*(__MATH_BLOCK_\d+__)\s*(?:<\/code>)?\s*<\/pre>/gi;
+        processed = processed.replace(mathTokenRegex, "\n$1\n");
+
+        const fencedMathRegex = /```[ \t]*[\w+-]*[ \t]*\n\s*(__MATH_BLOCK_\d+__)\s*```/g;
+        processed = processed.replace(fencedMathRegex, "\n$1\n");
+
+        const inlineCodeMathRegex = /<code[^>]*>\s*(__MATH_BLOCK_\d+__)\s*<\/code>/gi;
+        processed = processed.replace(inlineCodeMathRegex, "\n$1\n");
+
         return { processed, blocks };
     }
 
@@ -580,6 +632,7 @@ export class AnkiConnector {
                 i{color:green!important;}
                 .anki-line{margin-bottom:10px;line-height:1.45;}
                 .anki-line--spacer{margin-bottom:16px;}
+                .anki-line--math{margin:12px 0;text-align:center;font-size:22px;}
                 .card code{background:#f1f3f5;border-radius:6px;padding:2px 6px;font-family:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;font-size:0.9em;}
                 .anki-line--code,.anki-answer-item--code{list-style:none;margin-left:0;display:block;background:#f5f5f5;border-radius:14px;padding:12px 16px;border:1px solid rgba(0,0,0,0.05);}
                 .anki-line--code{margin-bottom:12px;}
@@ -588,6 +641,7 @@ export class AnkiConnector {
                 .anki-answer-list{margin:12px 0 0 1.2em;padding:0;list-style-type:disc;}
                 .anki-answer-list li{margin-bottom:8px;line-height:1.45;}
                 .anki-answer-text{font-size:20px;color:blue;}
+                .anki-answer-text--math{display:block;text-align:center;font-size:22px;color:inherit;}
                 .anki-bubble{display:inline-flex;align-items:center;gap:6px;background:#e6e8ff;color:#7f1aa3 !important;border-radius:999px;padding:4px 12px;font-size:0.85em;font-weight:500;}
                 .anki-bubble a{color:#7f1aa3 !important;text-decoration:none;}
                 .mobile .anki-answer-list li{margin-bottom:8px;}
