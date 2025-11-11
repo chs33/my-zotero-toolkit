@@ -82,6 +82,7 @@ export class AnkiConnector {
 
     .anki-answer-text {
         font-size: 20px;
+        color: blue;
     }
 
     .card code {
@@ -586,7 +587,7 @@ export class AnkiConnector {
                 .anki-line--code pre,.anki-line--code code,.anki-answer-item--code pre,.anki-answer-item--code code{background:transparent;border:none;padding:0;margin:0;font-family:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;font-size:0.9em;line-height:1.5;overflow-x:auto;white-space:pre-wrap;display:block;}
                 .anki-answer-list{margin:12px 0 0 1.2em;padding:0;list-style-type:disc;}
                 .anki-answer-list li{margin-bottom:8px;line-height:1.45;}
-                .anki-answer-text{font-size:20px;}
+                .anki-answer-text{font-size:20px;color:blue;}
                 .anki-bubble{display:inline-flex;align-items:center;gap:6px;background:#e6e8ff;color:#7f1aa3 !important;border-radius:999px;padding:4px 12px;font-size:0.85em;font-weight:500;}
                 .anki-bubble a{color:#7f1aa3 !important;text-decoration:none;}
                 .mobile .anki-answer-list li{margin-bottom:8px;}
