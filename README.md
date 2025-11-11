@@ -17,7 +17,7 @@ The parser preserves Zotero’s rich content for notes and adds light markdown s
 ### Basic Text
 
 - **Paragraphs** – blank lines separate blocks; front/back layout keeps comfortable spacing.
-- **Lists** – prefix lines with `-`, `•`, `*`, em dash, etc. Each becomes a bulleted answer item.
+- **Lists** – prefix lines with `-` (plain hyphen) or use Zotero’s unordered list. Ordered lists stay on the question side.
 - **Inline math** – Surround math with `$…$`; display math (`$$…$$`) works too via MathJax conversion.
 
 ### Emphasis & Links

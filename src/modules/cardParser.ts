@@ -1,12 +1,12 @@
 // src/modules/cardParser.ts
 
 const CODE_BLOCK_REGEX = /<pre><code>[\s\S]*?<\/code><\/pre>/gi;
-const ANSWER_MARKER_REGEX =
-    /^[\u2022\u2023\u25E6\u2043\u2219\u00B7\u2212\u2010-\u2015\-*+]\s*/;
+const ANSWER_MARKER_REGEX = /^-\s+/;
 const ZERO_WIDTH_REGEX = /^[\u200B\u200C\u200D\uFEFF]+/;
 const LIST_ITEM_TOKEN = "__ZOTERO_LIST_ITEM__";
 const FENCED_CODE_TOKEN = (idx: number) => `\uFFF0FC${idx}\uFFF0`;
 const ALLOWED_URL_PROTOCOLS = ["http:", "https:", "mailto:", "zotero:", "zotero-select:", "zotero-open-pdf:"];
+type ListContext = { type: "ul" | "ol"; counter: number };
 
 export class CardParser {
     /**
@@ -109,6 +109,9 @@ export class CardParser {
         }
 
         let text = html;
+        text = text.replace(/<li([^>]*)>\s*<p[^>]*>/gi, "<li$1>");
+        text = text.replace(/<\/p>\s*<\/li>/gi, "</li>");
+        text = CardParser.annotateListStructure(text);
 
         // Remove scripts/styles entirely
         text = text.replace(/<script[\s\S]*?<\/script>/gi, "");
@@ -130,9 +133,7 @@ export class CardParser {
         );
         text = text.replace(/<\/pre>\s*<\/code>/gi, "</code></pre>");
 
-        // Convert list and paragraph structures to plain text markers
-        text = text.replace(/<li[^>]*>/gi, `\n${LIST_ITEM_TOKEN} `);
-        text = text.replace(/<\/li>/gi, "");
+        // Convert line and paragraph structures to plain text markers
         text = text.replace(/<br\s*\/?>/gi, "\n");
         text = text.replace(/<\/p>/gi, "\n\n");
         text = text.replace(/<p[^>]*>/gi, "");
@@ -176,6 +177,8 @@ export class CardParser {
         return text
             .replace(/\r\n/g, "\n")
             .replace(/\n{3,}/g, "\n\n")
+            .replace(/\n{2,}(?=\d+\.\s)/g, "\n")
+            .replace(/(\d+\.\s*)\n(?=\S)/g, "$1")
             .trim();
     }
 
@@ -222,6 +225,77 @@ export class CardParser {
         });
 
         return text.replace(/\r\n/g, "\n");
+    }
+
+    private static annotateListStructure(html: string): string {
+        const listTagRegex = /<(\/?)(ul|ol|li)\b[^>]*>/gi;
+        const stack: ListContext[] = [];
+        let result = "";
+        let lastIndex = 0;
+
+        html.replace(
+            listTagRegex,
+            (match, slash: string, rawTag: string, offset: number) => {
+                const tag = rawTag.toLowerCase();
+                const segment = html.slice(lastIndex, offset);
+                if (segment) {
+                    const isWhitespaceBetweenListTags = segment.trim() === "" &&
+                        (tag === "ul" || tag === "ol" || tag === "li");
+                    if (!isWhitespaceBetweenListTags) {
+                        result += segment;
+                    }
+                }
+                lastIndex = offset + match.length;
+
+                const isClosing = slash === "/";
+
+                if (tag === "ul" || tag === "ol") {
+                    if (isClosing) {
+                        while (stack.length && stack[stack.length - 1].type !== tag) {
+                            stack.pop();
+                        }
+                        if (stack.length) {
+                            stack.pop();
+                        }
+                    } else {
+                        stack.push({ type: tag as ListContext["type"], counter: 0 });
+                    }
+                    return "";
+                }
+
+                if (tag === "li") {
+                    if (isClosing) {
+                        return "";
+                    }
+
+                    const current = stack[stack.length - 1];
+                    if (current?.type === "ol") {
+                        current.counter += 1;
+                        result = CardParser.ensureListLineBreak(result);
+                        result += `${current.counter}. `;
+                    } else {
+                        result = CardParser.ensureListLineBreak(result);
+                        result += `${LIST_ITEM_TOKEN} `;
+                    }
+                    return "";
+                }
+
+                return "";
+            },
+        );
+
+        result += html.slice(lastIndex);
+        return result;
+    }
+
+    private static ensureListLineBreak(text: string): string {
+        if (!text) {
+            return "";
+        }
+        if (text.endsWith("\n")) {
+            return text;
+        }
+        return `${text}\n`;
     }
 
     private static escapeHtml(text: string): string {
