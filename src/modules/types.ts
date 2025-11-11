@@ -24,3 +24,9 @@ export interface ParseResult {
     cards: CardData[];
     itemUpdates: Map<string, string>; // itemKey -> updated content
 }
+
+export interface CardItemInfo {
+    key: string;
+    label: string;
+    itemId: number;
+}

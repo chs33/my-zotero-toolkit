@@ -148,18 +148,17 @@ export class UIManager {
     private addMenuItems() {
         const doc = ztoolkit.getGlobal("document");
 
-        // Add to Tools menu
         ztoolkit.UI.appendElement(
             {
                 tag: "menuitem",
-                id: `${config.addonRef}-sync-menuitem`,
+                id: `${config.addonRef}-validate-menuitem`,
                 attributes: {
-                    label: "Sync Cards to Anki",
+                    label: "Validate Cards in Anki",
                 },
                 listeners: [
                     {
                         type: "command",
-                        listener: () => this.handleSyncClick(),
+                        listener: () => this.handleValidateClick(),
                     },
                 ],
             },
@@ -179,6 +178,16 @@ export class UIManager {
         } catch (e) {
             ztoolkit.log(`[UIManager] Sync error: ${e}`);
             ztoolkit.getGlobal("alert")(`Failed to sync with Anki: ${e}\n\nMake sure Anki is running with AnkiConnect installed.`);
+        }
+    }
+
+    private async handleValidateClick() {
+        try {
+            ztoolkit.log("[UIManager] Validate cards clicked");
+            await this.syncManager.validateCardsInAnki();
+        } catch (e) {
+            ztoolkit.log(`[UIManager] Validation error: ${e}`);
+            ztoolkit.getGlobal("alert")(`Failed to validate cards with Anki: ${e}\n\nMake sure Anki is running with AnkiConnect installed.`);
         }
     }
 }

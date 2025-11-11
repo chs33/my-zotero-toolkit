@@ -6,6 +6,16 @@ interface AnkiResponse<T = any> {
     error: string | null;
 }
 
+interface AnkiFieldValue {
+    value: string;
+    order: number;
+}
+
+interface AnkiNoteInfo {
+    noteId: number;
+    fields?: Record<string, AnkiFieldValue>;
+}
+
 export class AnkiConnector {
     private baseUrl = "http://localhost:8765";
     private deckName = "Zotero";
@@ -846,6 +856,39 @@ export class AnkiConnector {
                 `[AnkiConnector] Failed to update note type styling: ${err}`,
             );
         }
+    }
+
+    /**
+     * Return all ZoteroCardID values currently stored in Anki
+     */
+    async getExistingCardIds(): Promise<Set<string>> {
+        const noteIds = await this.invoke<number[]>("findNotes", {
+            query: `"note:${this.noteTypeName}"`,
+        });
+
+        if (!noteIds || noteIds.length === 0) {
+            return new Set();
+        }
+
+        const cardIds = new Set<string>();
+        const chunkSize = 250;
+
+        for (let i = 0; i < noteIds.length; i += chunkSize) {
+            const chunk = noteIds.slice(i, i + chunkSize);
+            const notes = await this.invoke<AnkiNoteInfo[]>("notesInfo", {
+                notes: chunk,
+            });
+
+            for (const note of notes) {
+                const rawValue = note.fields?.ZoteroCardID?.value ?? "";
+                const trimmed = rawValue.trim();
+                if (trimmed) {
+                    cardIds.add(trimmed);
+                }
+            }
+        }
+
+        return cardIds;
     }
 
     /**

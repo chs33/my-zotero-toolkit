@@ -1,12 +1,13 @@
 // src/modules/ankiSync.ts
 
-import { CardData, DiffResult, ParseResult } from "./types";
+import { CardData, CardItemInfo, DiffResult, ParseResult } from "./types";
 import { CardParser } from "./cardParser";
 import { ItemCollector } from "./itemCollector";
 import { DiffCalculator } from "./diffCalculator";
 import { StateManager } from "./stateManager";
 import { AnkiConnector } from "./ankiConnector";
 import { ConfirmDialog } from "./confirmDialog";
+import { ValidationDialog } from "./validationDialog";
 
 interface SyncStats {
     newCardsUpdated: number;
@@ -19,6 +20,7 @@ export class AnkiSyncManager {
     private stateManager: StateManager;
     private ankiConnector: AnkiConnector;
     private confirmDialog: ConfirmDialog;
+    private validationDialog: ValidationDialog;
 
     constructor() {
         this.parser = new CardParser();
@@ -27,6 +29,7 @@ export class AnkiSyncManager {
         this.stateManager = new StateManager();
         this.ankiConnector = new AnkiConnector();
         this.confirmDialog = new ConfirmDialog();
+        this.validationDialog = new ValidationDialog();
     }
 
     async initialize(): Promise<void> {
@@ -106,6 +109,49 @@ export class AnkiSyncManager {
         }
     }
 
+    async validateCardsInAnki(): Promise<void> {
+        try {
+            const connected = await this.ankiConnector.testConnection();
+            if (!connected) {
+                throw new Error(
+                    "Cannot connect to Anki. Make sure Anki is running with AnkiConnect installed."
+                );
+            }
+
+            const cardItems = await this.collectCardItemsForValidation();
+            const total = cardItems.length;
+            const win = Zotero.getMainWindow();
+
+            if (total === 0) {
+                Zotero.alert(
+                    win,
+                    "Validation Complete",
+                    "No annotations or notes tagged with #card were found."
+                );
+                return;
+            }
+
+            const existingIds = await this.ankiConnector.getExistingCardIds();
+            const missing = cardItems.filter((item) => !existingIds.has(item.key));
+
+            if (missing.length === 0) {
+                Zotero.alert(
+                    win,
+                    "Validation Complete",
+                    `All ${total} card-tagged annotations/notes have cards in Anki.`
+                );
+                return;
+            }
+
+            await this.validationDialog.showMissing(missing, total);
+        } catch (e) {
+            const win = Zotero.getMainWindow();
+            Zotero.alert(win, "Validation Error", `Failed to validate cards: ${e}`);
+            Zotero.debug(`Validation error: ${e}`);
+            throw e;
+        }
+    }
+
     /**
      * Get all current card IDs (to detect deletions)
      */
@@ -123,6 +169,78 @@ export class AnkiSyncManager {
         }
 
         return cardMap;
+    }
+
+    private async collectCardItemsForValidation(): Promise<CardItemInfo[]> {
+        const search = new Zotero.Search();
+        search.addCondition("tag", "is", "card");
+        const itemIds = await search.search();
+        const items: CardItemInfo[] = [];
+
+        for (const itemId of itemIds) {
+            const item = await Zotero.Items.getAsync(itemId);
+            if (!item) {
+                continue;
+            }
+
+            items.push({
+                key: item.key,
+                label: this.describeCardItem(item),
+                itemId: item.id,
+            });
+        }
+
+        return items;
+    }
+
+    private describeCardItem(item: any): string {
+        const displayTitle =
+            typeof item.getDisplayTitle === "function"
+                ? item.getDisplayTitle()
+                : "";
+
+        if (displayTitle) {
+            return displayTitle;
+        }
+
+        if (typeof item.isAnnotation === "function" && item.isAnnotation()) {
+            const snippet = (item.annotationComment || item.annotationText || "").toString().trim();
+            if (snippet) {
+                return this.truncateLabel(snippet);
+            }
+            return `Annotation ${item.key}`;
+        }
+
+        if (typeof item.isNote === "function" && item.isNote()) {
+            if (typeof item.getNoteTitle === "function") {
+                const noteTitle = item.getNoteTitle();
+                if (noteTitle) {
+                    return this.truncateLabel(noteTitle);
+                }
+            }
+
+            if (typeof item.getNote === "function") {
+                const note = item.getNote();
+                if (note) {
+                    const plain = note.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+                    if (plain) {
+                        return this.truncateLabel(plain);
+                    }
+                }
+            }
+
+            return `Note ${item.key}`;
+        }
+
+        return item.key;
+    }
+
+    private truncateLabel(text: string, maxLength = 80): string {
+        if (text.length <= maxLength) {
+            return text;
+        }
+
+        return `${text.slice(0, maxLength - 3)}...`;
     }
 
 
