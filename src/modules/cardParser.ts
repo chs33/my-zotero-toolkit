@@ -192,6 +192,9 @@ export class CardParser {
 
         let text = content;
         const blockPlaceholders: string[] = [];
+        const mathPlaceholders: string[] = [];
+        const MATH_TOKEN = (idx: number) => `\uFFF0MATH${idx}\uFFF0`;
+        const mathRegex = /\$\$[\s\S]+?\$\$|\$[^$\n]+\$/g;
 
         // Fenced code blocks ```lang ... ```
         text = text.replace(
@@ -210,6 +213,14 @@ export class CardParser {
             return `<code>${CardParser.escapeHtml(code)}</code>`;
         });
 
+        // Protect math spans before running emphasis replacements so underscores inside
+        // LaTeX (e.g. $a_1, a_2$) aren't treated as italic markers.
+        text = text.replace(mathRegex, (match) => {
+            const token = MATH_TOKEN(mathPlaceholders.length);
+            mathPlaceholders.push(match);
+            return token;
+        });
+
         // Bold **text** or __text__
         text = text.replace(/\*\*(.+?)\*\*/g, (_, inner) => `<b>${inner}</b>`);
         text = text.replace(/__(.+?)__/g, (_, inner) => `<b>${inner}</b>`);
@@ -217,6 +228,12 @@ export class CardParser {
         // Italic *text* or _text_
         text = text.replace(/\*(?!\*)([^*\n]+)\*/g, (_, inner) => `<i>${inner}</i>`);
         text = text.replace(/_(?!_)([^_\n]+)_/g, (_, inner) => `<i>${inner}</i>`);
+
+        // Restore math spans
+        mathPlaceholders.forEach((value, idx) => {
+            const token = MATH_TOKEN(idx);
+            text = text.split(token).join(value);
+        });
 
         // Restore placeholders
         blockPlaceholders.forEach((value, idx) => {
