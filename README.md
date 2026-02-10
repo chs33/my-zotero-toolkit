@@ -50,3 +50,7 @@ The parser preserves Zotero’s rich content for notes and adds light markdown s
 
 - Only the “Zotero” deck/note type is managed automatically; customize styling in `src/modules/ankiConnector.ts` if you need different fonts/colors.
 
+## Q&A
+Q: What if i move to a new computer and use this plugin first time on that computer(so i don't have anki-sync-state.json), what will happen if hit sync button?
+
+A: it will create a new anki-sync-state.json with last sync time 0, and looking for all card-tagged note/annotation after 0, which means every thing, and treat them as all updated item and upsert them. So it is equivalently to full resync tot he anki.
