@@ -17,8 +17,7 @@ export class EffectiveModifiedTimeColumn {
         try {
             ztoolkit.log("Starting column registration...");
 
-            // Register the custom column with Zotero's ItemTreeManager
-            this.registeredDataKey = await Zotero.ItemTreeManager.registerColumns({
+            const columnOptions: _ZoteroTypes.ItemTreeManager.ItemTreeCustomColumnOptions = {
                 dataKey: "effectiveModified",
                 label: "Effective Modified",
                 pluginID: config.addonID,
@@ -38,7 +37,10 @@ export class EffectiveModifiedTimeColumn {
                 },
                 // Make the column sortable
                 zoteroPersist: ["width", "hidden", "sortDirection"],
-            });
+            };
+
+            // Register the custom column with Zotero's ItemTreeManager.
+            this.registeredDataKey = await this.registerColumn(columnOptions);
 
             ztoolkit.log("Column registered successfully with key:", this.registeredDataKey);
 
@@ -107,7 +109,7 @@ export class EffectiveModifiedTimeColumn {
         // Then unregister the column
         if (this.registeredDataKey) {
             try {
-                await Zotero.ItemTreeManager.unregisterColumns(
+                await this.unregisterColumn(
                     this.registeredDataKey as string
                 );
                 ztoolkit.log("Effective Modified Time column unregistered");
@@ -314,6 +316,53 @@ export class EffectiveModifiedTimeColumn {
             return date;
         } catch (e) {
             return null;
+        }
+    }
+
+    private async registerColumn(
+        options: _ZoteroTypes.ItemTreeManager.ItemTreeCustomColumnOptions,
+    ): Promise<string> {
+        const itemTreeManager = Zotero.ItemTreeManager as typeof Zotero.ItemTreeManager & {
+            registerColumns?: (
+                options:
+                    | _ZoteroTypes.ItemTreeManager.ItemTreeCustomColumnOptions
+                    | _ZoteroTypes.ItemTreeManager.ItemTreeCustomColumnOptions[],
+            ) => Promise<string | string[]>;
+        };
+
+        if (typeof itemTreeManager.registerColumn === "function") {
+            const registeredDataKey = itemTreeManager.registerColumn(options);
+            if (!registeredDataKey) {
+                throw new Error("Zotero.ItemTreeManager did not register the column");
+            }
+            return registeredDataKey;
+        }
+
+        if (typeof itemTreeManager.registerColumns === "function") {
+            const registeredDataKey = await itemTreeManager.registerColumns(options);
+            if (!registeredDataKey) {
+                throw new Error("Zotero.ItemTreeManager did not register the column");
+            }
+            return Array.isArray(registeredDataKey)
+                ? registeredDataKey[0]
+                : registeredDataKey;
+        }
+
+        throw new Error("Zotero.ItemTreeManager column registration is unavailable");
+    }
+
+    private async unregisterColumn(dataKey: string): Promise<void> {
+        const itemTreeManager = Zotero.ItemTreeManager as typeof Zotero.ItemTreeManager & {
+            unregisterColumns?: (dataKeys: string | string[]) => Promise<boolean>;
+        };
+
+        if (typeof itemTreeManager.unregisterColumn === "function") {
+            await itemTreeManager.unregisterColumn(dataKey);
+            return;
+        }
+
+        if (typeof itemTreeManager.unregisterColumns === "function") {
+            await itemTreeManager.unregisterColumns(dataKey);
         }
     }
 }

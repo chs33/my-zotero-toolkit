@@ -14,7 +14,6 @@ async function onStartup() {
     Zotero.unlockPromise,
     Zotero.uiReadyPromise,
   ]);
-  debugger;
   initLocale();
 
   // Register Effective Modified Time column
