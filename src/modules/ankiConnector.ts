@@ -14,12 +14,20 @@ interface AnkiFieldValue {
 interface AnkiNoteInfo {
     noteId: number;
     fields?: Record<string, AnkiFieldValue>;
+    cards?: number[];
+}
+
+interface AnkiNoteMetadata {
+    deckName: string;
+    tags: string[];
 }
 
 export class AnkiConnector {
     private baseUrl = "http://localhost:8765";
-    private deckName = "Zotero";
+    private deckName = "Default";
+    private deckTagPrefix = "deck/";
     private noteTypeName = "Zotero";
+    private knownDeckNames: Set<string> | null = null;
     private allowedLinkProtocols = [
         "http:",
         "https:",
@@ -228,18 +236,20 @@ export class AnkiConnector {
         this.linkStylesInjected = false;
         const zoteroLink = await this.getZoteroLink(card.itemKey, card.itemId);
         const frontWithLink = zoteroLink + frontFormatted;
-        const noteTags = await this.getAnkiTags(card.itemId);
+        const metadata = await this.getAnkiNoteMetadata(card.itemId);
+
+        await this.ensureDeck(metadata.deckName);
 
         await this.invoke("addNote", {
             note: {
-                deckName: this.deckName,
+                deckName: metadata.deckName,
                 modelName: this.noteTypeName,
                 fields: {
                     Front: frontWithLink,
                     Back: backFormatted,
                     ZoteroCardID: card.id
                 },
-                tags: noteTags,
+                tags: metadata.tags,
                 options: {
                     allowDuplicate: false,
                 },
@@ -265,7 +275,9 @@ export class AnkiConnector {
         this.linkStylesInjected = false;
         const zoteroLink = await this.getZoteroLink(card.itemKey, card.itemId);
         const frontWithLink = zoteroLink + frontFormatted;
-        const noteTags = await this.getAnkiTags(card.itemId);
+        const metadata = await this.getAnkiNoteMetadata(card.itemId);
+
+        await this.ensureDeck(metadata.deckName);
 
         await this.invoke("updateNote", {
             note: {
@@ -275,9 +287,11 @@ export class AnkiConnector {
                     Back: backFormatted,
                     ZoteroCardID: card.id
                 },
-                tags: noteTags,
+                tags: metadata.tags,
             },
         });
+
+        await this.moveNoteToDeck(noteId, metadata.deckName);
     }
 
     /**
@@ -748,8 +762,9 @@ export class AnkiConnector {
         return `<a href="${parentLink}" style="font-weight: 500;">${parentTitle}</a>`;
     }
 
-    private async getAnkiTags(itemId: string): Promise<string[]> {
+    private async getAnkiNoteMetadata(itemId: string): Promise<AnkiNoteMetadata> {
         const tags = new Set<string>();
+        let deckName = this.deckName;
 
         try {
             const item = await Zotero.Items.getAsync(itemId);
@@ -761,7 +776,17 @@ export class AnkiConnector {
                         continue;
                     }
 
-                    if (tagName.toLowerCase() === "card") {
+                    const normalizedTagName = tagName.toLowerCase();
+
+                    if (normalizedTagName === "card") {
+                        continue;
+                    }
+
+                    if (normalizedTagName.startsWith(this.deckTagPrefix)) {
+                        const tagDeckName = this.getDeckNameFromTag(tagName);
+                        if (tagDeckName) {
+                            deckName = tagDeckName;
+                        }
                         continue;
                     }
 
@@ -774,7 +799,19 @@ export class AnkiConnector {
             );
         }
 
-        return Array.from(tags);
+        return {
+            deckName,
+            tags: Array.from(tags),
+        };
+    }
+
+    private getDeckNameFromTag(tagName: string): string | null {
+        if (!tagName.toLowerCase().startsWith(this.deckTagPrefix)) {
+            return null;
+        }
+
+        const deckName = tagName.slice(this.deckTagPrefix.length).trim();
+        return deckName || null;
     }
 
     private async findNotesByCardId(cardId: string): Promise<number[]> {
@@ -806,13 +843,33 @@ export class AnkiConnector {
     }
 
     /**
-     * Ensure the Zotero deck exists
+     * Ensure the target deck exists
      */
-    async ensureDeck(): Promise<void> {
-        const decks = await this.invoke<string[]>("deckNames");
-        if (!decks.includes(this.deckName)) {
-            await this.invoke("createDeck", { deck: this.deckName });
+    async ensureDeck(deckName = this.deckName): Promise<void> {
+        if (!this.knownDeckNames) {
+            this.knownDeckNames = new Set(await this.invoke<string[]>("deckNames"));
         }
+
+        if (!this.knownDeckNames.has(deckName)) {
+            await this.invoke("createDeck", { deck: deckName });
+            this.knownDeckNames.add(deckName);
+        }
+    }
+
+    private async moveNoteToDeck(noteId: number, deckName: string): Promise<void> {
+        const notes = await this.invoke<AnkiNoteInfo[]>("notesInfo", {
+            notes: [noteId],
+        });
+        const cardIds = notes[0]?.cards ?? [];
+
+        if (cardIds.length === 0) {
+            return;
+        }
+
+        await this.invoke("changeDeck", {
+            cards: cardIds,
+            deck: deckName,
+        });
     }
 
     /**
