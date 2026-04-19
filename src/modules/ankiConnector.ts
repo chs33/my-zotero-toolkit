@@ -22,11 +22,19 @@ interface AnkiNoteMetadata {
     tags: string[];
 }
 
+interface FormattedClozeFields {
+    text: string;
+    extra: string;
+}
+
 export class AnkiConnector {
     private baseUrl = "http://localhost:8765";
     private deckName = "Default";
     private deckTagPrefix = "deck/";
+    private projectCollectionName = "1. Project";
+    private projectDeckName = "1.Project";
     private noteTypeName = "Zotero";
+    private noteTypeFields = ["Text", "Extra", "ZoteroCardID", "ZoteroLink"];
     private knownDeckNames: Set<string> | null = null;
     private allowedLinkProtocols = [
         "http:",
@@ -114,6 +122,10 @@ export class AnkiConnector {
         text-align: center;
         font-size: 22px;
         color: inherit;
+    }
+
+    .anki-answer-cloze {
+        margin-top: 12px;
     }
 
     .card code {
@@ -229,13 +241,10 @@ export class AnkiConnector {
      */
 
     async addCard(card: CardData): Promise<void> {
-        const frontFormatted = this.formatQuestionField(card.question);
-        const backFormatted = this.formatAnswerField(card.answer);
+        const formattedFields = this.formatClozeFields(card.question, card.answer);
 
-        // Add Zotero link to the FRONT (now async)
         this.linkStylesInjected = false;
         const zoteroLink = await this.getZoteroLink(card.itemKey, card.itemId);
-        const frontWithLink = zoteroLink + frontFormatted;
         const metadata = await this.getAnkiNoteMetadata(card.itemId);
 
         await this.ensureDeck(metadata.deckName);
@@ -245,8 +254,9 @@ export class AnkiConnector {
                 deckName: metadata.deckName,
                 modelName: this.noteTypeName,
                 fields: {
-                    Front: frontWithLink,
-                    Back: backFormatted,
+                    Text: formattedFields.text,
+                    Extra: formattedFields.extra,
+                    ZoteroLink: zoteroLink,
                     ZoteroCardID: card.id
                 },
                 tags: metadata.tags,
@@ -268,13 +278,10 @@ export class AnkiConnector {
             return;
         }
 
-        const frontFormatted = this.formatQuestionField(card.question);
-        const backFormatted = this.formatAnswerField(card.answer);
+        const formattedFields = this.formatClozeFields(card.question, card.answer);
 
-        // Add Zotero link to the FRONT (now async)
         this.linkStylesInjected = false;
         const zoteroLink = await this.getZoteroLink(card.itemKey, card.itemId);
-        const frontWithLink = zoteroLink + frontFormatted;
         const metadata = await this.getAnkiNoteMetadata(card.itemId);
 
         await this.ensureDeck(metadata.deckName);
@@ -283,8 +290,9 @@ export class AnkiConnector {
             note: {
                 id: noteId,
                 fields: {
-                    Front: frontWithLink,
-                    Back: backFormatted,
+                    Text: formattedFields.text,
+                    Extra: formattedFields.extra,
+                    ZoteroLink: zoteroLink,
                     ZoteroCardID: card.id
                 },
                 tags: metadata.tags,
@@ -438,6 +446,101 @@ export class AnkiConnector {
             left: parentLinkHtml,
             right: `<a href="${link}">➡️</a>`,
         });
+    }
+
+    private formatClozeFields(question: string, answer: string): FormattedClozeFields {
+        const questionText = question ?? "";
+        const answerText = answer ?? "";
+
+        if (this.hasClozeSyntax(questionText)) {
+            return {
+                text: this.formatQuestionField(this.normalizeClozeSyntax(questionText)),
+                extra: this.formatAnswerField(answerText),
+            };
+        }
+
+        const questionFormatted = this.formatQuestionField(
+            this.escapeClozeSyntaxInIgnoredSegments(questionText),
+        );
+        const answerFormatted = this.formatAnswerField(answerText);
+        const clozeAnswer = answerFormatted || "&nbsp;";
+
+        return {
+            text: `${questionFormatted}<div class="anki-answer-cloze">{{c1::${this.escapeClozeDeletionContent(clozeAnswer)}}}</div>`,
+            extra: "",
+        };
+    }
+
+    private hasClozeSyntax(text: string): boolean {
+        const { processed } = this.protectClozeIgnoredSegments(text);
+        return /\{\{\s*(?:c\d+::)?[^{}\n]+?\}\}/i.test(processed);
+    }
+
+    private normalizeClozeSyntax(text: string): string {
+        const { processed, segments } = this.protectClozeIgnoredSegments(text);
+        const normalized = processed.replace(
+            /\{\{([^{}\n]+?)\}\}/g,
+            (match, inner: string) => {
+                const content = inner.trim();
+                if (!content) {
+                    return match;
+                }
+
+                const explicit = content.match(/^c([1-9]\d*)::([\s\S]+)$/i);
+                if (explicit) {
+                    return `{{c${explicit[1]}::${explicit[2].trim()}}}`;
+                }
+
+                return `{{c1::${content}}}`;
+            },
+        );
+
+        return this.restoreClozeIgnoredSegments(normalized, segments, true);
+    }
+
+    private protectClozeIgnoredSegments(text: string): {
+        processed: string;
+        segments: string[];
+    } {
+        const segments: string[] = [];
+        const processed = text.replace(
+            /```[\s\S]*?```|<pre><code>[\s\S]*?<\/code><\/pre>|<code>[\s\S]*?<\/code>/gi,
+            (match) => {
+                const token = `__CLOZE_IGNORED_${segments.length}__`;
+                segments.push(match);
+                return token;
+            },
+        );
+
+        return { processed, segments };
+    }
+
+    private restoreClozeIgnoredSegments(
+        text: string,
+        segments: string[],
+        escapeBraces = false,
+    ): string {
+        let restored = text;
+        segments.forEach((segment, index) => {
+            const restoredSegment = escapeBraces
+                ? this.escapeClozeDeletionContent(segment)
+                : segment;
+            restored = restored
+                .split(`__CLOZE_IGNORED_${index}__`)
+                .join(restoredSegment);
+        });
+        return restored;
+    }
+
+    private escapeClozeSyntaxInIgnoredSegments(text: string): string {
+        const { processed, segments } = this.protectClozeIgnoredSegments(text);
+        return this.restoreClozeIgnoredSegments(processed, segments, true);
+    }
+
+    private escapeClozeDeletionContent(html: string): string {
+        return html
+            .replace(/\{/g, "&#123;")
+            .replace(/\}/g, "&#125;");
     }
 
     private formatQuestionField(question: string): string {
@@ -607,7 +710,9 @@ export class AnkiConnector {
             result = result.split(token).join(tag);
         });
 
-        return result;
+        return result
+            .replace(/&amp;#123;/g, "&#123;")
+            .replace(/&amp;#125;/g, "&#125;");
     }
 
     private escapeHtml(text: string): string {
@@ -666,6 +771,7 @@ export class AnkiConnector {
                 .anki-answer-list li{margin-bottom:8px;line-height:1.45;}
                 .anki-answer-text{font-size:20px;color:blue;}
                 .anki-answer-text--math{display:block;text-align:center;font-size:22px;color:inherit;}
+                .anki-answer-cloze{margin-top:12px;}
                 .anki-bubble{display:inline-flex;align-items:center;gap:6px;background:#e6e8ff;color:#7f1aa3 !important;border-radius:999px;padding:4px 12px;font-size:0.85em;font-weight:500;}
                 .anki-bubble a{color:#7f1aa3 !important;text-decoration:none;}
                 .mobile .anki-answer-list li{margin-bottom:8px;}
@@ -765,6 +871,7 @@ export class AnkiConnector {
     private async getAnkiNoteMetadata(itemId: string): Promise<AnkiNoteMetadata> {
         const tags = new Set<string>();
         let deckName = this.deckName;
+        let hasDeckTag = false;
 
         try {
             const item = await Zotero.Items.getAsync(itemId);
@@ -786,11 +893,20 @@ export class AnkiConnector {
                         const tagDeckName = this.getDeckNameFromTag(tagName);
                         if (tagDeckName) {
                             deckName = tagDeckName;
+                            hasDeckTag = true;
                         }
                         continue;
                     }
 
                     tags.add(tagName);
+                }
+            }
+
+            if (item && !hasDeckTag) {
+                const collectionDeckName =
+                    await this.getProjectCollectionDeckName(item);
+                if (collectionDeckName) {
+                    deckName = collectionDeckName;
                 }
             }
         } catch (err) {
@@ -812,6 +928,141 @@ export class AnkiConnector {
 
         const deckName = tagName.slice(this.deckTagPrefix.length).trim();
         return deckName || null;
+    }
+
+    private async getProjectCollectionDeckName(
+        item: Zotero.Item,
+    ): Promise<string | null> {
+        const candidateItems = await this.getCollectionCandidateItems(item);
+
+        for (const candidateItem of candidateItems) {
+            const collectionIds = this.getSortedCollectionIds(candidateItem);
+            for (const collectionId of collectionIds) {
+                const deckName =
+                    await this.getProjectCollectionDeckNameById(collectionId);
+                if (deckName) {
+                    return deckName;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private async getCollectionCandidateItems(
+        item: Zotero.Item,
+    ): Promise<Zotero.Item[]> {
+        const candidates: Zotero.Item[] = [];
+        const seenItemIds = new Set<number>();
+
+        this.addCollectionCandidate(candidates, seenItemIds, item);
+
+        const directParent = await this.getDirectParentItem(item);
+        this.addCollectionCandidate(candidates, seenItemIds, directParent);
+
+        const topLevelParent = await this.resolveParent(item);
+        this.addCollectionCandidate(candidates, seenItemIds, topLevelParent);
+
+        if (directParent) {
+            const directParentTopLevel = await this.resolveParent(directParent);
+            this.addCollectionCandidate(
+                candidates,
+                seenItemIds,
+                directParentTopLevel,
+            );
+        }
+
+        return candidates;
+    }
+
+    private addCollectionCandidate(
+        candidates: Zotero.Item[],
+        seenItemIds: Set<number>,
+        item: Zotero.Item | null | undefined,
+    ): void {
+        if (!item || !item.id || seenItemIds.has(item.id)) {
+            return;
+        }
+
+        candidates.push(item);
+        seenItemIds.add(item.id);
+    }
+
+    private async getDirectParentItem(
+        item: Zotero.Item,
+    ): Promise<Zotero.Item | null> {
+        const parentID = item.parentItemID;
+        if (!parentID || typeof parentID !== "number") {
+            return null;
+        }
+
+        try {
+            return await Zotero.Items.getAsync(parentID);
+        } catch (err) {
+            ztoolkit.log(
+                `[AnkiConnector] Failed to retrieve parent item ${parentID}: ${err}`,
+            );
+            return null;
+        }
+    }
+
+    private getSortedCollectionIds(item: Zotero.Item): number[] {
+        if (typeof item.getCollections !== "function") {
+            return [];
+        }
+
+        try {
+            return [...item.getCollections()].sort((a, b) => a - b);
+        } catch (err) {
+            ztoolkit.log(
+                `[AnkiConnector] Failed to retrieve collections for item ${item.id}: ${err}`,
+            );
+            return [];
+        }
+    }
+
+    private getProjectDeckName(collectionName: string): string {
+        return `${this.projectDeckName}::${collectionName}`;
+    }
+
+    private async getProjectCollectionDeckNameById(
+        collectionId: number,
+    ): Promise<string | null> {
+        let deckName: string | null = null;
+
+        try {
+            const collection = await Zotero.Collections.getAsync(collectionId);
+            const collectionName = (collection?.name ?? "").trim();
+
+            if (collectionName) {
+                let parentID = collection.parentID;
+                const seenParentIds = new Set<number>();
+
+                while (parentID && typeof parentID === "number") {
+                    if (seenParentIds.has(parentID)) {
+                        break;
+                    }
+                    seenParentIds.add(parentID);
+
+                    const parentCollection =
+                        await Zotero.Collections.getAsync(parentID);
+                    const parentName = (parentCollection?.name ?? "").trim();
+
+                    if (parentName === this.projectCollectionName) {
+                        deckName = this.getProjectDeckName(collectionName);
+                        break;
+                    }
+
+                    parentID = parentCollection?.parentID;
+                }
+            }
+        } catch (err) {
+            ztoolkit.log(
+                `[AnkiConnector] Failed to resolve collection ${collectionId}: ${err}`,
+            );
+        }
+
+        return deckName;
     }
 
     private async findNotesByCardId(cardId: string): Promise<number[]> {
@@ -873,31 +1124,49 @@ export class AnkiConnector {
     }
 
     /**
-     * Ensure the Zotero note type exists with CardID field
+     * Ensure the Zotero cloze note type exists with sync fields
      */
     async ensureNoteType(): Promise<void> {
         const modelNames = await this.invoke("modelNames");
 
         if (!modelNames.includes(this.noteTypeName)) {
-            ztoolkit.log("[AnkiConnector] Creating Zotero note type...");
+            ztoolkit.log("[AnkiConnector] Creating Zotero cloze note type...");
 
             await this.invoke("createModel", {
                 modelName: this.noteTypeName,
-                inOrderFields: ["Front", "Back", "ZoteroCardID", "ZoteroLink"],
+                inOrderFields: this.noteTypeFields,
                 css: this.noteTypeCss,
+                isCloze: true,
                 cardTemplates: [
                     {
-                        Name: "Card 1",
-                        Front: "{{Front}}",
-                        Back: "{{FrontSide}}\n\n{{Back}}\n\n<div class='zotero-link'>{{ZoteroLink}}</div>"
+                        Name: "Cloze",
+                        Front: "{{ZoteroLink}}\n\n{{cloze:Text}}",
+                        Back: "{{ZoteroLink}}\n\n{{cloze:Text}}\n\n{{Extra}}"
                     }
                 ]
             });
 
-            ztoolkit.log("[AnkiConnector] Zotero note type created");
+            ztoolkit.log("[AnkiConnector] Zotero cloze note type created");
+        } else {
+            await this.ensureCompatibleNoteType();
         }
 
         await this.updateNoteTypeStyling();
+    }
+
+    private async ensureCompatibleNoteType(): Promise<void> {
+        const fieldNames = await this.invoke<string[]>("modelFieldNames", {
+            modelName: this.noteTypeName,
+        });
+        const missingFields = this.noteTypeFields.filter(
+            (fieldName) => !fieldNames.includes(fieldName),
+        );
+
+        if (missingFields.length > 0) {
+            throw new Error(
+                `Existing Anki note type "${this.noteTypeName}" is not the cloze-backed version. Delete the old "${this.noteTypeName}" note type in Anki, then run sync again. Missing fields: ${missingFields.join(", ")}.`
+            );
+        }
     }
 
     private async updateNoteTypeStyling(): Promise<void> {

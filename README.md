@@ -1,6 +1,6 @@
 # My Zotero → Anki Toolkit
 
-This project is a Zotero plugin that collects tagged notes/annotations and keeps Anki cards in sync through AnkiConnect. It tracks sync state, detects card changes, and updates the “Zotero” note type with a clean card layout (parent bubble, inline/bulk code styling, math-friendly fonts, etc.).
+This project is a Zotero plugin that collects tagged notes/annotations and keeps Anki cards in sync through AnkiConnect. It tracks sync state, detects card changes, and updates the native cloze-backed “Zotero” note type with a clean card layout (parent bubble, inline/bulk code styling, math-friendly fonts, etc.).
 
 ## Workflow
 
@@ -9,12 +9,19 @@ This project is a Zotero plugin that collects tagged notes/annotations and keeps
 3. **AnkiConnect operations** – the target deck and note type are created or updated if missing, cards are upserted (existing `ZoteroCardID`s are updated, not duplicated), and deletions propagate.
 4. **State tracking** – `anki-sync-state.json` stores card IDs and last-modified timestamps so subsequent runs only fetch changed items.
 5. **Validate coverage** – use *Tools → Validate Cards in Anki* at any time to confirm that every `#card` annotation/note already exists in Anki (missing items are summarized in a dialog).
+6. **Force a full update** – use *Tools → Update All Cards in Anki* to upsert every current `#card` annotation/note, ignoring the last sync time.
 
 ## Create a Card
 
 unordered list item signals the start of the answer to question, which is write at the beginning before unordered list item content
 
-Cards go into Anki’s `Default` deck unless the Zotero note/annotation has a deck routing tag. Use `deck/some_deck_name` to send that card to `some_deck_name`. For example, a Zotero item tagged with both `card` and `deck/biology` syncs into the Anki deck `biology`.
+The Anki note type is a single native cloze model named `Zotero`. Existing Q&A notes are converted to cloze cards internally: the question stays visible, and the answer is wrapped as a `c1` cloze.
+
+Cards go into Anki’s `Default` deck unless a more specific deck can be inferred. Deck selection uses this priority:
+
+1. A Zotero deck routing tag wins. Use `deck/some_deck_name` to send that card to `some_deck_name`. For example, a Zotero item tagged with both `card` and `deck/biology` syncs into the Anki deck `biology`.
+2. Without a `deck/...` tag, if the note/annotation, its attachment, or its parent item belongs to a subcollection under `1. Project`, the card syncs into `1.Project::subcollection_name`.
+3. If neither rule applies, the card syncs into `Default`.
 
 Deck routing tags are sync metadata only: `card` and `deck/...` are not copied into Anki as normal note tags. If the deck tag changes later, the next card update moves the existing Anki card to the new deck.
 
@@ -27,6 +34,8 @@ what does np.sum([1, 2, 3]) do
 - works with `$n`-dim vectors
 ```
 
+This becomes one native cloze card where the question is visible and the answer bullets are hidden until the back.
+
 ## Authoring Syntax
 
 The parser preserves Zotero’s rich content for notes and adds light markdown support for annotations. The following constructs are supported on both the question and answer sides.
@@ -36,6 +45,14 @@ The parser preserves Zotero’s rich content for notes and adds light markdown s
 - `**bold**` or `<strong>bold</strong>`
 - `*italic*` or `<em>italic</em>`
 - Safe links (`http`, `https`, `mailto`, `zotero`, `zotero-select`, `zotero-open-pdf`) survive as clickable anchors.
+
+### Cloze
+
+- Wrap question text in `{{...}}` to create native Anki cloze deletions.
+- Multiple implicit clozes all use `c1`: `The {{hippocampus}} supports {{memory consolidation}}.`
+- Use explicit Anki numbering when you want separate cards: `The {{c1::hippocampus}} supports {{c2::memory consolidation}}.`
+- If a question contains cloze syntax, answer bullets are kept as back-side extra content instead of becoming another cloze.
+- Cloze syntax inside inline code or code blocks is left unchanged.
 
 ### Math
 
@@ -52,7 +69,7 @@ The parser preserves Zotero’s rich content for notes and adds light markdown s
 
 - Each Zotero item produces exactly one card. Split complex material into multiple notes/annotations if you need multiple QA pairs.
 
-- The Anki note type is “Zotero”. Decks are created automatically as needed, starting with `Default` unless a `deck/...` tag selects another deck. Customize styling in `src/modules/ankiConnector.ts` if you need different fonts/colors.
+- The Anki note type is “Zotero” and must be the plugin's cloze-backed model with fields `Text`, `Extra`, `ZoteroCardID`, and `ZoteroLink`. If you still have the old front/back `Zotero` note type, delete it in Anki before syncing. Decks are created automatically as needed, starting with `Default` unless a `deck/...` tag or a `1. Project` subcollection selects another deck. Customize styling in `src/modules/ankiConnector.ts` if you need different fonts/colors.
 
 ## Q&A
 Q: What if i move to a new computer and use this plugin first time on that computer(so i don't have anki-sync-state.json), what will happen if hit sync button?

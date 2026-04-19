@@ -152,6 +152,50 @@ export class AnkiSyncManager {
         }
     }
 
+    async updateAllCardsInAnki(): Promise<void> {
+        try {
+            const connected = await this.ankiConnector.testConnection();
+            if (!connected) {
+                throw new Error(
+                    "Cannot connect to Anki. Make sure Anki is running with AnkiConnect installed."
+                );
+            }
+
+            await this.ankiConnector.ensureDeck();
+            await this.ankiConnector.ensureNoteType();
+
+            const parseResult = await this.collector.collectAllCards(0);
+            const cards = parseResult.cards;
+            const win = Zotero.getMainWindow();
+
+            if (cards.length === 0) {
+                Zotero.alert(
+                    win,
+                    "Update Complete",
+                    "No annotations or notes tagged with #card were found."
+                );
+                return;
+            }
+
+            const stats = await this.upsertAllCards(cards);
+            const cardMap = new Map(cards.map((c) => [c.id, c.lastModified]));
+
+            this.stateManager.updateState(cardMap);
+            await this.stateManager.save();
+
+            Zotero.alert(
+                win,
+                "Update Complete",
+                `Updated all ${cards.length} card-tagged annotations/notes in Anki (${stats.added} added, ${stats.updated} updated).`
+            );
+        } catch (e) {
+            const win = Zotero.getMainWindow();
+            Zotero.alert(win, "Update Error", `Failed to update all cards: ${e}`);
+            Zotero.debug(`Update all cards error: ${e}`);
+            throw e;
+        }
+    }
+
     /**
      * Get all current card IDs (to detect deletions)
      */
@@ -241,6 +285,24 @@ export class AnkiSyncManager {
         }
 
         return `${text.slice(0, maxLength - 3)}...`;
+    }
+
+    private async upsertAllCards(
+        cards: CardData[],
+    ): Promise<{ added: number; updated: number }> {
+        let added = 0;
+        let updated = 0;
+
+        for (const card of cards) {
+            const existed = await this.ankiConnector.upsertCard(card);
+            if (existed) {
+                updated++;
+            } else {
+                added++;
+            }
+        }
+
+        return { added, updated };
     }
 
 

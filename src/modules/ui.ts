@@ -165,7 +165,24 @@ export class UIManager {
             doc.getElementById("menu_ToolsPopup")
         );
 
-        ztoolkit.log("[UIManager] Menu item registered");
+        ztoolkit.UI.appendElement(
+            {
+                tag: "menuitem",
+                id: `${config.addonRef}-update-all-menuitem`,
+                attributes: {
+                    label: "Update All Cards in Anki",
+                },
+                listeners: [
+                    {
+                        type: "command",
+                        listener: () => this.handleUpdateAllClick(),
+                    },
+                ],
+            },
+            doc.getElementById("menu_ToolsPopup")
+        );
+
+        ztoolkit.log("[UIManager] Menu items registered");
     }
 
     /**
@@ -188,6 +205,16 @@ export class UIManager {
         } catch (e) {
             ztoolkit.log(`[UIManager] Validation error: ${e}`);
             ztoolkit.getGlobal("alert")(`Failed to validate cards with Anki: ${e}\n\nMake sure Anki is running with AnkiConnect installed.`);
+        }
+    }
+
+    private async handleUpdateAllClick() {
+        try {
+            ztoolkit.log("[UIManager] Update all cards clicked");
+            await this.syncManager.updateAllCardsInAnki();
+        } catch (e) {
+            ztoolkit.log(`[UIManager] Update all cards error: ${e}`);
+            ztoolkit.getGlobal("alert")(`Failed to update all cards with Anki: ${e}\n\nMake sure Anki is running with AnkiConnect installed.`);
         }
     }
 }
