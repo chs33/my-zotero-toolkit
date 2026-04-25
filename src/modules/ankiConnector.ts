@@ -128,6 +128,10 @@ export class AnkiConnector {
         margin-top: 12px;
     }
 
+    .anki-answer-placeholder {
+        display: none;
+    }
+
     .card code {
         background-color: #f1f3f5;
         border-radius: 6px;
@@ -465,6 +469,13 @@ export class AnkiConnector {
         const answerFormatted = this.formatAnswerField(answerText);
         const clozeAnswer = answerFormatted || "&nbsp;";
 
+        if (answerFormatted && this.containsNestedClozeDelimiter(answerFormatted)) {
+            return {
+                text: `${questionFormatted}<div class="anki-answer-cloze">{{c1::<span class="anki-answer-placeholder"></span>}}</div>`,
+                extra: answerFormatted,
+            };
+        }
+
         return {
             text: `${questionFormatted}<div class="anki-answer-cloze">{{c1::${this.escapeClozeDeletionContent(clozeAnswer)}}}</div>`,
             extra: "",
@@ -538,9 +549,11 @@ export class AnkiConnector {
     }
 
     private escapeClozeDeletionContent(html: string): string {
-        return html
-            .replace(/\{/g, "&#123;")
-            .replace(/\}/g, "&#125;");
+        return html.replace(/\{\{/g, "&#123;&#123;");
+    }
+
+    private containsNestedClozeDelimiter(text: string): boolean {
+        return text.includes("{{") || text.includes("}}");
     }
 
     private formatQuestionField(question: string): string {
@@ -1250,21 +1263,17 @@ export class AnkiConnector {
     private formatMath(text: string): string {
         if (!text) return text;
 
-        let result = text;
-
         ztoolkit.log(`[AnkiConnector] formatMath input: "${text}"`);
 
-        // First handle display math $$...$$ (must do this before inline)
-        // Match $$....$$ (non-greedy)
-        while (result.includes('$$')) {
-            result = result.replace(/\$\$(.+?)\$\$/s, '\\[$1\\]');
-        }
-
-        // Then handle inline math $...$
-        // Match $...$ but not $$
-        while (result.match(/\$[^$]+\$/)) {
-            result = result.replace(/\$([^$]+)\$/, '\\($1\\)');
-        }
+        const result = text
+            .replace(/\$\$([\s\S]+?)\$\$/g, (_, inner: string) => {
+                const normalizedInner = inner
+                    .replace(/\r\n/g, "\n")
+                    .trim()
+                    .replace(/\n[ \t]*\n+/g, "\n");
+                return `\\[${normalizedInner}\\]`;
+            })
+            .replace(/\$([^$\n]+)\$/g, "\\($1\\)");
 
         ztoolkit.log(`[AnkiConnector] formatMath output: "${result}"`);
 

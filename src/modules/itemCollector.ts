@@ -63,6 +63,8 @@ export class ItemCollector {
             return null;
         }
 
+        content = this.parser.normalizeDisplayMathBlocks(content);
+
         if (!content.trim()) {
             ztoolkit.log(`[ItemCollector] Item ${item.id} has no content`);
             return null;

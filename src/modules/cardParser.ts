@@ -137,7 +137,10 @@ export class CardParser {
         text = text.replace(/<br\s*\/?>/gi, "\n");
         text = text.replace(/<\/p>/gi, "\n\n");
         text = text.replace(/<p[^>]*>/gi, "");
-        text = text.replace(/<\/?(?:div|section|article|blockquote|h[1-6]|ul|ol|table|tr|td|th)>/gi, "\n");
+        text = text.replace(
+            /<\/?(?:div|section|article|blockquote|h[1-6]|ul|ol|table|tr|td|th)\b[^>]*>/gi,
+            "\n",
+        );
         text = text.replace(/<hr[^>]*>/gi, "\n\n");
 
         // Remove attributes from allowed tags
@@ -180,6 +183,21 @@ export class CardParser {
             .replace(/\n{2,}(?=\d+\.\s)/g, "\n")
             .replace(/(\d+\.\s*)\n(?=\S)/g, "$1")
             .trim();
+    }
+
+    normalizeDisplayMathBlocks(content: string): string {
+        if (!content) {
+            return "";
+        }
+
+        return content.replace(/\$\$([\s\S]+?)\$\$/g, (_, inner: string) => {
+            const normalizedInner = inner
+                .replace(/\r\n/g, "\n")
+                .trim()
+                .replace(/\n[ \t]*\n+/g, "\n");
+
+            return `$$\n${normalizedInner}\n$$`;
+        });
     }
 
     /**
