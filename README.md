@@ -11,6 +11,17 @@ This project is a Zotero plugin that collects tagged notes/annotations and keeps
 5. **Validate coverage** – use *Tools → Validate Cards in Anki* at any time to confirm that every `#card` annotation/note already exists in Anki (missing items are summarized in a dialog).
 6. **Force a full update** – use *Tools → Update All Cards in Anki* to upsert every current `#card` annotation/note, ignoring the last sync time.
 
+## Automatic Sync
+
+The toolbar has two Anki controls:
+
+- **Sync cards to Anki** uses the Anki icon and runs the manual sync flow. It still shows the diff confirmation dialog before writing to Anki.
+- **Automatic Anki sync** uses a switch icon. The grey switch means automatic sync is off, and the green switch means it is on.
+
+When automatic sync is on, Zotero item, tag, and collection membership changes schedule a silent sync after a 10-second debounce, including matching data-layer changes pulled down from Zotero on another device. Item add/modify notifications are ignored unless the changed item is a note or annotation tagged `#card`; tag, collection, deletion, and trash notifications stay conservative so removed cards and deck-route changes still propagate. The plugin updates local Anki first and then calls AnkiConnect's AnkiWeb sync action. It saves `anki-sync-state.json` only after both steps succeed, so if Anki is closed, AnkiConnect is unavailable, or AnkiWeb sync needs user action, the same pending changes can be retried later.
+
+Automatic sync requires Zotero and Anki to be open, AnkiConnect to be reachable at `localhost:8765`, and Anki to already be signed in to AnkiWeb. If a sync fails, the plugin logs the error without showing a modal alert and retries while automatic sync remains on.
+
 ## Create a Card
 
 unordered list item signals the start of the answer to question, which is write at the beginning before unordered list item content

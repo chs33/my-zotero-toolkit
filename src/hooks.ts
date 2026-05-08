@@ -65,6 +65,11 @@ async function onShutdown(): Promise<void> {
     ztoolkit.log("Anki Sync UI unregistered");
   }
 
+  if (addon.data.syncManager) {
+    addon.data.syncManager.shutdown();
+    ztoolkit.log("Anki Sync Manager shut down");
+  }
+
   // Unregister Effective Modified Time column
   ztoolkit.log("Unregistering Effective Modified Time column...");
   await effectiveModifiedTimeColumn.unregister();

@@ -8,9 +8,18 @@ import { StateManager } from "./stateManager";
 import { AnkiConnector } from "./ankiConnector";
 import { ConfirmDialog } from "./confirmDialog";
 import { ValidationDialog } from "./validationDialog";
+import { config } from "../../package.json";
+import { getPref, setPref } from "../utils/prefs";
 
 interface SyncStats {
     newCardsUpdated: number;
+}
+
+interface SyncOptions {
+    confirm: boolean;
+    showAlerts: boolean;
+    syncAnkiWeb: boolean;
+    source: "manual" | "auto";
 }
 
 export class AnkiSyncManager {
@@ -21,6 +30,14 @@ export class AnkiSyncManager {
     private ankiConnector: AnkiConnector;
     private confirmDialog: ConfirmDialog;
     private validationDialog: ValidationDialog;
+    private autoSyncEnabled = false;
+    private autoSyncNotifierID: string | null = null;
+    private autoSyncTimer: ReturnType<typeof setTimeout> | null = null;
+    private retryTimer: ReturnType<typeof setTimeout> | null = null;
+    private autoSyncPending = false;
+    private syncInProgress = false;
+    private readonly autoSyncDebounceMs = 10000;
+    private readonly autoSyncRetryMs = 60000;
 
     constructor() {
         this.parser = new CardParser();
@@ -34,6 +51,47 @@ export class AnkiSyncManager {
 
     async initialize(): Promise<void> {
         await this.stateManager.load();
+        this.autoSyncEnabled = Boolean(getPref("autoSyncEnabled"));
+        this.registerAutoSyncNotifier();
+
+        if (this.autoSyncEnabled) {
+            this.scheduleAutoSync("startup");
+        }
+    }
+
+    shutdown(): void {
+        this.clearAutoSyncTimer();
+        this.clearRetryTimer();
+
+        if (this.autoSyncNotifierID) {
+            try {
+                Zotero.Notifier.unregisterObserver(this.autoSyncNotifierID);
+                ztoolkit.log("[AnkiSyncManager] Auto-sync notifier unregistered");
+            } catch (e) {
+                ztoolkit.log(`[AnkiSyncManager] Failed to unregister auto-sync notifier: ${e}`);
+            }
+            this.autoSyncNotifierID = null;
+        }
+    }
+
+    isAutoSyncEnabled(): boolean {
+        return this.autoSyncEnabled;
+    }
+
+    setAutoSyncEnabled(enabled: boolean): void {
+        this.autoSyncEnabled = enabled;
+        setPref("autoSyncEnabled", enabled);
+
+        if (enabled) {
+            ztoolkit.log("[AnkiSyncManager] Auto-sync enabled");
+            this.scheduleAutoSync("toggle-on");
+            return;
+        }
+
+        ztoolkit.log("[AnkiSyncManager] Auto-sync disabled");
+        this.autoSyncPending = false;
+        this.clearAutoSyncTimer();
+        this.clearRetryTimer();
     }
 
     /**
@@ -41,6 +99,32 @@ export class AnkiSyncManager {
      */
 
     async sync(): Promise<void> {
+        await this.runSync({
+            confirm: true,
+            showAlerts: true,
+            syncAnkiWeb: false,
+            source: "manual",
+        });
+    }
+
+    private async runSync(options: SyncOptions): Promise<boolean> {
+        if (this.syncInProgress) {
+            if (options.source === "auto") {
+                this.autoSyncPending = true;
+                this.scheduleRetry();
+                return false;
+            }
+
+            const message = "A sync is already in progress.";
+            const win = Zotero.getMainWindow();
+            if (options.showAlerts) {
+                Zotero.alert(win, "Sync Error", message);
+            }
+            throw new Error(message);
+        }
+
+        this.syncInProgress = true;
+
         try {
             // Test Anki connection
             const connected = await this.ankiConnector.testConnection();
@@ -71,20 +155,28 @@ export class AnkiSyncManager {
 
             // Check if there are any changes
             if (!this.diffCalculator.hasChanges(diff)) {
-                const win = Zotero.getMainWindow();
-                Zotero.alert(win, "Sync Complete", "No changes to sync.");
-                return;
+                if (options.showAlerts) {
+                    const win = Zotero.getMainWindow();
+                    Zotero.alert(win, "Sync Complete", "No changes to sync.");
+                }
+                return true;
             }
 
             // Show confirmation dialog
-            const confirmed = await this.confirmDialog.show(diff, parseResult.cards);
-            if (!confirmed) {
-                return;
+            if (options.confirm) {
+                const confirmed = await this.confirmDialog.show(diff, parseResult.cards);
+                if (!confirmed) {
+                    return true;
+                }
             }
 
             // NO MORE WRITEBACK TO ZOTERO!
             // Just sync with Anki
             const syncStats = await this.syncToAnki(diff);
+
+            if (options.syncAnkiWeb) {
+                await this.ankiConnector.syncWithAnkiWeb();
+            }
 
             // Update sync state
             const cardMap = new Map(
@@ -92,20 +184,234 @@ export class AnkiSyncManager {
             );
             this.stateManager.updateState(cardMap, diff.deleted);
             await this.stateManager.save();
-            const win = Zotero.getMainWindow();
-            const existingNotice = syncStats.newCardsUpdated > 0
-                ? ` (${syncStats.newCardsUpdated} already existed in Anki and were updated instead)`
-                : "";
-            Zotero.alert(
-                win,
-                "Sync Complete",
-                `Synced ${diff.new.length} new${existingNotice}, ${diff.modified.length} modified, ${diff.deleted.length} deleted cards.`
-            );
+
+            if (options.showAlerts) {
+                const win = Zotero.getMainWindow();
+                const existingNotice = syncStats.newCardsUpdated > 0
+                    ? ` (${syncStats.newCardsUpdated} already existed in Anki and were updated instead)`
+                    : "";
+                Zotero.alert(
+                    win,
+                    "Sync Complete",
+                    `Synced ${diff.new.length} new${existingNotice}, ${diff.modified.length} modified, ${diff.deleted.length} deleted cards.`
+                );
+            }
+
+            return true;
         } catch (e) {
-            const win = Zotero.getMainWindow();
-            Zotero.alert(win, "Sync Error", `Failed to sync: ${e}`);
-            Zotero.debug(`Sync error: ${e}`);
+            if (options.showAlerts) {
+                const win = Zotero.getMainWindow();
+                Zotero.alert(win, "Sync Error", `Failed to sync: ${e}`);
+            }
+            Zotero.debug(`${options.source === "auto" ? "Auto sync" : "Sync"} error: ${e}`);
             throw e;
+        } finally {
+            this.syncInProgress = false;
+        }
+    }
+
+    private registerAutoSyncNotifier(): void {
+        if (this.autoSyncNotifierID) {
+            return;
+        }
+
+        this.autoSyncNotifierID = Zotero.Notifier.registerObserver(
+            {
+                notify: async (
+                    event: _ZoteroTypes.Notifier.Event,
+                    type: _ZoteroTypes.Notifier.Type,
+                    ids: string[] | number[],
+                    extraData: { [key: string]: any },
+                ) => {
+                    await this.handleAutoSyncNotification(event, type, ids, extraData);
+                },
+            },
+            ["item", "item-tag", "collection-item"],
+            `${config.addonRef}-auto-sync`,
+        );
+
+        ztoolkit.log("[AnkiSyncManager] Auto-sync notifier registered");
+    }
+
+    private async handleAutoSyncNotification(
+        event: _ZoteroTypes.Notifier.Event,
+        type: _ZoteroTypes.Notifier.Type,
+        ids: string[] | number[],
+        _extraData: { [key: string]: any },
+    ): Promise<void> {
+        if (!this.autoSyncEnabled) {
+            return;
+        }
+
+        if (!this.isRelevantAutoSyncEvent(event, type)) {
+            return;
+        }
+
+        if (!(await this.shouldScheduleAutoSync(event, type, ids))) {
+            ztoolkit.log(`[AnkiSyncManager] Auto-sync skipped (${type}:${event})`);
+            return;
+        }
+
+        this.scheduleAutoSync(`${type}:${event}`);
+    }
+
+    private isRelevantAutoSyncEvent(
+        event: _ZoteroTypes.Notifier.Event,
+        type: _ZoteroTypes.Notifier.Type,
+    ): boolean {
+        if (type === "item") {
+            return event === "add" || event === "modify" || event === "delete" || event === "trash";
+        }
+
+        if (type === "item-tag") {
+            return event === "add" || event === "modify" || event === "delete" || event === "remove";
+        }
+
+        if (type === "collection-item") {
+            return event === "add" || event === "delete" || event === "move" || event === "remove";
+        }
+
+        return false;
+    }
+
+    private async shouldScheduleAutoSync(
+        event: _ZoteroTypes.Notifier.Event,
+        type: _ZoteroTypes.Notifier.Type,
+        ids: string[] | number[],
+    ): Promise<boolean> {
+        if (type === "item" && (event === "add" || event === "modify")) {
+            return await this.idsContainCardItems(ids);
+        }
+
+        return true;
+    }
+
+    private async idsContainCardItems(ids: string[] | number[]): Promise<boolean> {
+        for (const id of ids) {
+            const itemID = typeof id === "number" ? id : Number(id);
+            if (!Number.isFinite(itemID)) {
+                continue;
+            }
+
+            const item = await Zotero.Items.getAsync(itemID);
+            if (!item) {
+                continue;
+            }
+
+            if (!this.isCardProducingItem(item)) {
+                continue;
+            }
+
+            if (this.itemHasCardTag(item)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private isCardProducingItem(item: any): boolean {
+        return (
+            (typeof item.isAnnotation === "function" && item.isAnnotation()) ||
+            (typeof item.isNote === "function" && item.isNote())
+        );
+    }
+
+    private itemHasCardTag(item: any): boolean {
+        if (typeof item.hasTag === "function") {
+            return item.hasTag("card");
+        }
+
+        if (typeof item.getTags === "function") {
+            return item.getTags().some((tag: any) => {
+                if (typeof tag === "string") {
+                    return tag === "card";
+                }
+                return tag?.tag === "card";
+            });
+        }
+
+        return false;
+    }
+
+    private scheduleAutoSync(reason: string): void {
+        if (!this.autoSyncEnabled) {
+            return;
+        }
+
+        this.autoSyncPending = true;
+        this.clearAutoSyncTimer();
+        this.autoSyncTimer = setTimeout(() => {
+            this.autoSyncTimer = null;
+            this.runAutoSync(reason).catch((e) => {
+                ztoolkit.log(`[AnkiSyncManager] Auto-sync runner failed: ${e}`);
+            });
+        }, this.autoSyncDebounceMs);
+
+        ztoolkit.log(`[AnkiSyncManager] Auto-sync scheduled (${reason})`);
+    }
+
+    private async runAutoSync(reason: string): Promise<void> {
+        if (!this.autoSyncEnabled) {
+            return;
+        }
+
+        if (this.syncInProgress) {
+            this.autoSyncPending = true;
+            this.scheduleRetry();
+            return;
+        }
+
+        this.autoSyncPending = false;
+
+        try {
+            await this.runSync({
+                confirm: false,
+                showAlerts: false,
+                syncAnkiWeb: true,
+                source: "auto",
+            });
+
+            if (this.autoSyncPending) {
+                this.scheduleAutoSync("pending-after-sync");
+            } else {
+                this.clearRetryTimer();
+            }
+        } catch (e) {
+            this.autoSyncPending = true;
+            this.scheduleRetry();
+            ztoolkit.log(`[AnkiSyncManager] Auto-sync failed (${reason}): ${e}`);
+        }
+    }
+
+    private scheduleRetry(): void {
+        if (!this.autoSyncEnabled || this.retryTimer) {
+            return;
+        }
+
+        this.retryTimer = setTimeout(() => {
+            this.retryTimer = null;
+            if (this.autoSyncPending && this.autoSyncEnabled) {
+                this.runAutoSync("retry").catch((e) => {
+                    ztoolkit.log(`[AnkiSyncManager] Auto-sync retry failed: ${e}`);
+                });
+            }
+        }, this.autoSyncRetryMs);
+
+        ztoolkit.log("[AnkiSyncManager] Auto-sync retry scheduled");
+    }
+
+    private clearAutoSyncTimer(): void {
+        if (this.autoSyncTimer) {
+            clearTimeout(this.autoSyncTimer);
+            this.autoSyncTimer = null;
+        }
+    }
+
+    private clearRetryTimer(): void {
+        if (this.retryTimer) {
+            clearTimeout(this.retryTimer);
+            this.retryTimer = null;
         }
     }
 

@@ -1230,6 +1230,10 @@ export class AnkiConnector {
         return cardIds;
     }
 
+    async syncWithAnkiWeb(): Promise<void> {
+        await this.invoke("sync");
+    }
+
     /**
      * Invoke AnkiConnect API
      */

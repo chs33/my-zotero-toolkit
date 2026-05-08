@@ -31,6 +31,7 @@ export class UIManager {
     private addToolbarButton() {
         const doc = ztoolkit.getGlobal("document");
         const buttonId = `${config.addonRef}-sync-button`;
+        const autoButtonId = `${config.addonRef}-auto-sync-button`;
 
         // Utility: try to find a target insert point among several known IDs/selectors
         const findInsertPoint = () => {
@@ -65,7 +66,7 @@ export class UIManager {
         };
 
         // Create XUL toolbarbutton
-        const makeButton = () => {
+        const makeSyncButton = () => {
             // If button already exists, just return it
             const existing = doc.getElementById(buttonId);
             if (existing) return existing;
@@ -78,6 +79,24 @@ export class UIManager {
             btn.setAttribute("tooltiptext", "Sync cards to Anki");
             btn.setAttribute("image", `chrome://${config.addonRef}/content/icons/anki.png`);
             btn.addEventListener("command", () => this.handleSyncClick());
+            return btn;
+        };
+
+        const makeAutoSyncButton = () => {
+            const existing = doc.getElementById(autoButtonId);
+            if (existing) {
+                this.updateAutoSyncButton(existing);
+                return existing;
+            }
+
+            const btn = doc.createXULElement
+                ? doc.createXULElement("toolbarbutton")
+                : doc.createElement("toolbarbutton");
+            btn.id = autoButtonId;
+            btn.classList.add("zotero-tb-button");
+            btn.setAttribute("type", "checkbox");
+            btn.addEventListener("command", () => this.handleAutoSyncToggle(btn));
+            this.updateAutoSyncButton(btn);
             return btn;
         };
 
@@ -101,8 +120,9 @@ export class UIManager {
         const attemptInsert = () => {
             tries++;
             // avoid duplicates
-            if (doc.getElementById(buttonId)) {
-                ztoolkit.log("[UIManager] Toolbar button already present; skipping insert.");
+            if (doc.getElementById(buttonId) && doc.getElementById(autoButtonId)) {
+                this.updateAutoSyncButton(doc.getElementById(autoButtonId));
+                ztoolkit.log("[UIManager] Toolbar buttons already present; skipping insert.");
                 return;
             }
 
@@ -121,13 +141,27 @@ export class UIManager {
             }
 
             // Insert
-            const btn = makeButton();
+            const syncButton = makeSyncButton();
+            const autoSyncButton = makeAutoSyncButton();
             try {
+                if (!syncButton.parentNode) {
+                    if (target.ref) {
+                        target.parent.insertBefore(syncButton, target.ref);
+                    } else {
+                        target.parent.appendChild(syncButton);
+                    }
+                }
+
+                const parent = syncButton.parentNode || target.parent;
+                if (!autoSyncButton.parentNode) {
+                    parent.insertBefore(autoSyncButton, syncButton.nextSibling);
+                }
+
+                this.updateAutoSyncButton(autoSyncButton);
+
                 if (target.ref) {
-                    target.parent.insertBefore(btn, target.ref);
                     ztoolkit.log("[UIManager] Toolbar button inserted next to New Note button (preferred).");
                 } else {
-                    target.parent.appendChild(btn);
                     ztoolkit.log("[UIManager] Toolbar button appended to found toolbar.");
                 }
             } catch (e) {
@@ -136,6 +170,35 @@ export class UIManager {
         };
 
         attemptInsert();
+    }
+
+    private updateAutoSyncButton(button: Element | null) {
+        if (!button) {
+            return;
+        }
+
+        const enabled = this.syncManager.isAutoSyncEnabled();
+        if (enabled) {
+            button.setAttribute("checked", "true");
+        } else {
+            button.removeAttribute("checked");
+        }
+        button.setAttribute(
+            "tooltiptext",
+            enabled ? "Automatic Anki sync is on" : "Automatic Anki sync is off",
+        );
+        button.setAttribute(
+            "image",
+            `chrome://${config.addonRef}/content/icons/${enabled ? "auto-sync-on.svg" : "auto-sync-off.svg"}`,
+        );
+        button.classList.toggle("checked", enabled);
+    }
+
+    private handleAutoSyncToggle(button: Element) {
+        const enabled = !this.syncManager.isAutoSyncEnabled();
+        this.syncManager.setAutoSyncEnabled(enabled);
+        this.updateAutoSyncButton(button);
+        ztoolkit.log(`[UIManager] Auto-sync toggled ${enabled ? "on" : "off"}`);
     }
 
 
