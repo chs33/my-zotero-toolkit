@@ -1,6 +1,7 @@
 // src/modules/confirmDialog.ts
 
 import { CardData, DiffResult } from "./types";
+import { getAnkiConnectUrl } from "./ankiConnectConfig";
 declare const ztoolkit: any;
 
 interface ConfirmDialogData {
@@ -304,7 +305,7 @@ export class ConfirmDialog {
      * Call AnkiConnect API
      */
     private async ankiInvoke(action: string, params: any = {}): Promise<any> {
-        const response = await fetch("http://localhost:8765", {
+        const response = await fetch(getAnkiConnectUrl(), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({

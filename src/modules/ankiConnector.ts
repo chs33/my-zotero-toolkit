@@ -1,5 +1,6 @@
 // src/modules/ankiConnector.ts
 import { CardData } from "./types";
+import { getAnkiConnectUrl } from "./ankiConnectConfig";
 
 interface AnkiResponse<T = any> {
     result: T;
@@ -28,7 +29,6 @@ interface FormattedClozeFields {
 }
 
 export class AnkiConnector {
-    private baseUrl = "http://localhost:8765";
     private deckName = "Default";
     private deckTagPrefix = "deck/";
     private projectCollectionName = "1. Project";
@@ -1238,7 +1238,7 @@ export class AnkiConnector {
      * Invoke AnkiConnect API
      */
     private async invoke<T = any>(action: string, params: any = {}): Promise<T> {
-        const response = await fetch(this.baseUrl, {
+        const response = await fetch(getAnkiConnectUrl(), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({

@@ -20,7 +20,7 @@ The toolbar has two Anki controls:
 
 When automatic sync is on, Zotero item, tag, and collection membership changes schedule a silent sync after a 10-second debounce, including matching data-layer changes pulled down from Zotero on another device. Item add/modify notifications are ignored unless the changed item is a note or annotation tagged `#card`; tag, collection, deletion, and trash notifications stay conservative so removed cards and deck-route changes still propagate. The plugin updates local Anki first and then calls AnkiConnect's AnkiWeb sync action. It saves `anki-sync-state.json` only after both steps succeed, so if Anki is closed, AnkiConnect is unavailable, or AnkiWeb sync needs user action, the same pending changes can be retried later.
 
-Automatic sync requires Zotero and Anki to be open, AnkiConnect to be reachable at `localhost:8765`, and Anki to already be signed in to AnkiWeb. If a sync fails, the plugin logs the error without showing a modal alert and retries while automatic sync remains on.
+Automatic sync requires Zotero and Anki to be open, AnkiConnect to be reachable on `localhost` at the configured plugin port (`8765` by default), and Anki to already be signed in to AnkiWeb. If a sync fails, the plugin logs the error without showing a modal alert and retries while automatic sync remains on.
 
 ## Create a Card
 

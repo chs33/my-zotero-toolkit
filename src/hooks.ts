@@ -15,6 +15,7 @@ async function onStartup() {
     Zotero.uiReadyPromise,
   ]);
   initLocale();
+  registerPrefsPane();
 
   // Register Effective Modified Time column
   ztoolkit.log("Registering Effective Modified Time column...");
@@ -54,6 +55,20 @@ async function onMainWindowUnload(win: Window): Promise<void> {
   ztoolkit.unregisterAll();
   addon.data.dialog?.window?.close();
   ztoolkit.log("Main window unloaded");
+}
+
+function registerPrefsPane(): void {
+  try {
+    Zotero.PreferencePanes.register({
+      pluginID: config.addonID,
+      src: rootURI + "content/preferences.xhtml",
+      label: getString("prefs-title"),
+      image: `chrome://${config.addonRef}/content/icons/favicon.png`,
+    });
+    ztoolkit.log("Preferences pane registered");
+  } catch (e) {
+    ztoolkit.log(`Failed to register preferences pane: ${e}`);
+  }
 }
 
 async function onShutdown(): Promise<void> {
