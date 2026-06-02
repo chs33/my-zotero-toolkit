@@ -14,7 +14,10 @@ export class ItemCollector {
    * Get all items with #card tag and extract cards (one per item)
    * @param lastSyncTime - Only process items modified after this timestamp (0 = all)
    */
-  async collectAllCards(lastSyncTime: number = 0): Promise<ParseResult> {
+  async collectAllCards(
+    lastSyncTime: number = 0,
+    onProgress?: (completed: number, total: number) => void,
+  ): Promise<ParseResult> {
     const allCards: CardData[] = [];
     const itemUpdates = new Map<string, string>();
 
@@ -40,14 +43,22 @@ export class ItemCollector {
       `[ItemCollector] Found ${itemIds.length} items with #card tag`,
     );
 
+    if (itemIds.length === 0) {
+      onProgress?.(0, 0);
+    }
+
+    let completed = 0;
     for (const itemId of itemIds) {
       const item = await Zotero.Items.getAsync(itemId);
-      if (!item) continue;
-
-      const card = await this.processItem(item);
-      if (card) {
-        allCards.push(card);
+      if (item) {
+        const card = await this.processItem(item);
+        if (card) {
+          allCards.push(card);
+        }
       }
+
+      completed++;
+      onProgress?.(completed, itemIds.length);
     }
 
     ztoolkit.log(`[ItemCollector] Total cards collected: ${allCards.length}`);

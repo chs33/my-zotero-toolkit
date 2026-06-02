@@ -1219,12 +1219,15 @@ export class AnkiConnector {
   /**
    * Return all ZoteroCardID values currently stored in Anki
    */
-  async getExistingCardIds(): Promise<Set<string>> {
+  async getExistingCardIds(
+    onProgress?: (completed: number, total: number) => void,
+  ): Promise<Set<string>> {
     const noteIds = await this.invoke<number[]>("findNotes", {
       query: `"note:${this.noteTypeName}"`,
     });
 
     if (!noteIds || noteIds.length === 0) {
+      onProgress?.(0, 0);
       return new Set();
     }
 
@@ -1244,6 +1247,8 @@ export class AnkiConnector {
           cardIds.add(trimmed);
         }
       }
+
+      onProgress?.(Math.min(i + chunkSize, noteIds.length), noteIds.length);
     }
 
     return cardIds;

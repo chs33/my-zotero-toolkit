@@ -20,6 +20,14 @@ interface SyncOptions {
   showAlerts: boolean;
   syncAnkiWeb: boolean;
   source: "manual" | "auto";
+  progress?: ProgressReporter;
+}
+
+interface ProgressReporter {
+  update(text: string, progress: number): void;
+  finish(text: string): void;
+  fail(text: string): void;
+  close(): void;
 }
 
 export class AnkiSyncManager {
@@ -101,12 +109,22 @@ export class AnkiSyncManager {
    */
 
   async sync(): Promise<void> {
-    await this.runSync({
-      confirm: true,
-      showAlerts: true,
-      syncAnkiWeb: false,
-      source: "manual",
-    });
+    const progress = this.createProgressReporter(
+      "Anki Sync",
+      "Starting sync...",
+    );
+
+    try {
+      await this.runSync({
+        confirm: true,
+        showAlerts: true,
+        syncAnkiWeb: false,
+        source: "manual",
+        progress,
+      });
+    } finally {
+      progress.close();
+    }
   }
 
   private async runSync(options: SyncOptions): Promise<boolean> {
@@ -129,6 +147,7 @@ export class AnkiSyncManager {
 
     try {
       // Test Anki connection
+      options.progress?.update("Checking Anki connection...", 5);
       const connected = await this.ankiConnector.testConnection();
       if (!connected) {
         throw new Error(
@@ -137,17 +156,35 @@ export class AnkiSyncManager {
       }
 
       // Ensure deck and note type exist
+      options.progress?.update("Preparing Anki deck...", 10);
       await this.ankiConnector.ensureDeck();
+      options.progress?.update("Preparing Anki note type...", 15);
       await this.ankiConnector.ensureNoteType();
 
       // Collect cards (incremental if possible)
+      options.progress?.update("Collecting changed Zotero cards...", 20);
       const lastSyncTime = this.stateManager.getState().lastSyncTime;
-      const parseResult = await this.collector.collectAllCards(lastSyncTime);
+      const parseResult = await this.collector.collectAllCards(
+        lastSyncTime,
+        (completed, total) => {
+          options.progress?.update(
+            `Collecting changed Zotero cards (${completed}/${total})...`,
+            this.scaleProgress(20, 40, completed, total),
+          );
+        },
+      );
 
       // Also need to check for deleted items
-      const allCardsMap = await this.getAllCardsMap();
+      options.progress?.update("Checking for removed Zotero cards...", 42);
+      const allCardsMap = await this.getAllCardsMap((completed, total) => {
+        options.progress?.update(
+          `Checking current Zotero cards (${completed}/${total})...`,
+          this.scaleProgress(42, 52, completed, total),
+        );
+      });
 
       // Calculate diff
+      options.progress?.update("Calculating sync changes...", 55);
       const diff = this.diffCalculator.calculate(
         parseResult.cards,
         this.stateManager.getState(),
@@ -156,6 +193,7 @@ export class AnkiSyncManager {
 
       // Check if there are any changes
       if (!this.diffCalculator.hasChanges(diff)) {
+        options.progress?.finish("No changes to sync.");
         if (options.showAlerts) {
           const win = Zotero.getMainWindow();
           Zotero.alert(win, "Sync Complete", "No changes to sync.");
@@ -165,29 +203,44 @@ export class AnkiSyncManager {
 
       // Show confirmation dialog
       if (options.confirm) {
+        options.progress?.update("Waiting for sync confirmation...", 58);
         const confirmed = await this.confirmDialog.show(
           diff,
           parseResult.cards,
         );
         if (!confirmed) {
+          options.progress?.finish("Sync cancelled.");
           return true;
         }
       }
 
       // NO MORE WRITEBACK TO ZOTERO!
       // Just sync with Anki
-      const syncStats = await this.syncToAnki(diff);
+      const totalChanges =
+        diff.new.length + diff.modified.length + diff.deleted.length;
+      options.progress?.update(
+        `Syncing cards to Anki (0/${totalChanges})...`,
+        60,
+      );
+      const syncStats = await this.syncToAnki(diff, (completed, total) => {
+        options.progress?.update(
+          `Syncing cards to Anki (${completed}/${total})...`,
+          this.scaleProgress(60, 92, completed, total),
+        );
+      });
 
       if (options.syncAnkiWeb) {
         await this.ankiConnector.syncWithAnkiWeb();
       }
 
       // Update sync state
+      options.progress?.update("Saving sync state...", 95);
       const cardMap = new Map(
         parseResult.cards.map((c) => [c.id, c.lastModified]),
       );
       this.stateManager.updateState(cardMap, diff.deleted);
       await this.stateManager.save();
+      options.progress?.finish("Sync complete.");
 
       if (options.showAlerts) {
         const win = Zotero.getMainWindow();
@@ -204,6 +257,7 @@ export class AnkiSyncManager {
 
       return true;
     } catch (e) {
+      options.progress?.fail("Sync failed.");
       if (options.showAlerts) {
         const win = Zotero.getMainWindow();
         Zotero.alert(win, "Sync Error", `Failed to sync: ${e}`);
@@ -439,8 +493,79 @@ export class AnkiSyncManager {
     }
   }
 
-  async validateCardsInAnki(): Promise<void> {
+  private createProgressReporter(
+    header: string,
+    initialText: string,
+  ): ProgressReporter {
     try {
+      const progressWindow = new ztoolkit.ProgressWindow(header, {
+        closeOnClick: false,
+      })
+        .createLine({ text: initialText, progress: 0 })
+        .show(-1);
+      const changeLine = (options: {
+        text: string;
+        progress: number;
+        type?: string;
+      }) => {
+        try {
+          progressWindow.changeLine({
+            ...options,
+            progress: this.clampProgress(options.progress),
+          });
+        } catch (e) {
+          ztoolkit.log(`[AnkiSyncManager] Failed to update progress: ${e}`);
+        }
+      };
+
+      return {
+        update: (text, progress) => changeLine({ text, progress }),
+        finish: (text) => changeLine({ type: "success", text, progress: 100 }),
+        fail: (text) => changeLine({ type: "fail", text, progress: 100 }),
+        close: () => {
+          try {
+            progressWindow.close();
+          } catch (e) {
+            ztoolkit.log(`[AnkiSyncManager] Failed to close progress: ${e}`);
+          }
+        },
+      };
+    } catch (e) {
+      ztoolkit.log(`[AnkiSyncManager] Failed to show progress: ${e}`);
+      return {
+        update: () => {},
+        finish: () => {},
+        fail: () => {},
+        close: () => {},
+      };
+    }
+  }
+
+  private scaleProgress(
+    start: number,
+    end: number,
+    completed: number,
+    total: number,
+  ): number {
+    if (total === 0) {
+      return end;
+    }
+
+    return start + ((end - start) * completed) / total;
+  }
+
+  private clampProgress(progress: number): number {
+    return Math.max(0, Math.min(100, Math.round(progress)));
+  }
+
+  async validateCardsInAnki(): Promise<void> {
+    const progress = this.createProgressReporter(
+      "Validate Cards in Anki",
+      "Starting validation...",
+    );
+
+    try {
+      progress.update("Checking Anki connection...", 5);
       const connected = await this.ankiConnector.testConnection();
       if (!connected) {
         throw new Error(
@@ -448,11 +573,20 @@ export class AnkiSyncManager {
         );
       }
 
-      const cardItems = await this.collectCardItemsForValidation();
+      progress.update("Collecting Zotero cards...", 15);
+      const cardItems = await this.collectCardItemsForValidation(
+        (completed, total) => {
+          progress.update(
+            `Collecting Zotero cards (${completed}/${total})...`,
+            this.scaleProgress(15, 50, completed, total),
+          );
+        },
+      );
       const total = cardItems.length;
       const win = Zotero.getMainWindow();
 
       if (total === 0) {
+        progress.finish("No Zotero cards found.");
         Zotero.alert(
           win,
           "Validation Complete",
@@ -461,10 +595,20 @@ export class AnkiSyncManager {
         return;
       }
 
-      const existingIds = await this.ankiConnector.getExistingCardIds();
+      progress.update("Loading existing Anki cards...", 55);
+      const existingIds = await this.ankiConnector.getExistingCardIds(
+        (completed, totalNotes) => {
+          progress.update(
+            `Loading existing Anki cards (${completed}/${totalNotes})...`,
+            this.scaleProgress(55, 85, completed, totalNotes),
+          );
+        },
+      );
+      progress.update("Comparing Zotero and Anki cards...", 90);
       const missing = cardItems.filter((item) => !existingIds.has(item.key));
 
       if (missing.length === 0) {
+        progress.finish("Validation complete.");
         Zotero.alert(
           win,
           "Validation Complete",
@@ -473,17 +617,27 @@ export class AnkiSyncManager {
         return;
       }
 
+      progress.finish(`Validation found ${missing.length} missing cards.`);
       await this.validationDialog.showMissing(missing, total);
     } catch (e) {
+      progress.fail("Validation failed.");
       const win = Zotero.getMainWindow();
       Zotero.alert(win, "Validation Error", `Failed to validate cards: ${e}`);
       Zotero.debug(`Validation error: ${e}`);
       throw e;
+    } finally {
+      progress.close();
     }
   }
 
   async updateAllCardsInAnki(): Promise<void> {
+    const progress = this.createProgressReporter(
+      "Update All Cards in Anki",
+      "Starting full update...",
+    );
+
     try {
+      progress.update("Checking Anki connection...", 5);
       const connected = await this.ankiConnector.testConnection();
       if (!connected) {
         throw new Error(
@@ -491,14 +645,26 @@ export class AnkiSyncManager {
         );
       }
 
+      progress.update("Preparing Anki deck...", 10);
       await this.ankiConnector.ensureDeck();
+      progress.update("Preparing Anki note type...", 15);
       await this.ankiConnector.ensureNoteType();
 
-      const parseResult = await this.collector.collectAllCards(0);
+      progress.update("Collecting Zotero cards...", 20);
+      const parseResult = await this.collector.collectAllCards(
+        0,
+        (completed, total) => {
+          progress.update(
+            `Collecting Zotero cards (${completed}/${total})...`,
+            this.scaleProgress(20, 50, completed, total),
+          );
+        },
+      );
       const cards = parseResult.cards;
       const win = Zotero.getMainWindow();
 
       if (cards.length === 0) {
+        progress.finish("No Zotero cards found.");
         Zotero.alert(
           win,
           "Update Complete",
@@ -507,11 +673,19 @@ export class AnkiSyncManager {
         return;
       }
 
-      const stats = await this.upsertAllCards(cards);
+      progress.update(`Updating cards in Anki (0/${cards.length})...`, 55);
+      const stats = await this.upsertAllCards(cards, (completed, total) => {
+        progress.update(
+          `Updating cards in Anki (${completed}/${total})...`,
+          this.scaleProgress(55, 92, completed, total),
+        );
+      });
       const cardMap = new Map(cards.map((c) => [c.id, c.lastModified]));
 
+      progress.update("Saving sync state...", 95);
       this.stateManager.updateState(cardMap);
       await this.stateManager.save();
+      progress.finish("Full update complete.");
 
       Zotero.alert(
         win,
@@ -519,49 +693,70 @@ export class AnkiSyncManager {
         `Updated all ${cards.length} card-tagged annotations/notes in Anki (${stats.added} added, ${stats.updated} updated).`,
       );
     } catch (e) {
+      progress.fail("Full update failed.");
       const win = Zotero.getMainWindow();
       Zotero.alert(win, "Update Error", `Failed to update all cards: ${e}`);
       Zotero.debug(`Update all cards error: ${e}`);
       throw e;
+    } finally {
+      progress.close();
     }
   }
 
   /**
    * Get all current card IDs (to detect deletions)
    */
-  private async getAllCardsMap(): Promise<Map<string, boolean>> {
+  private async getAllCardsMap(
+    onProgress?: (completed: number, total: number) => void,
+  ): Promise<Map<string, boolean>> {
     const search = new Zotero.Search();
     search.addCondition("tag", "is", "card");
     const itemIds = await search.search();
 
     const cardMap = new Map<string, boolean>();
+    if (itemIds.length === 0) {
+      onProgress?.(0, 0);
+    }
+
+    let completed = 0;
     for (const itemId of itemIds) {
       const item = await Zotero.Items.getAsync(itemId);
       if (item) {
         cardMap.set(item.key, true);
       }
+
+      completed++;
+      onProgress?.(completed, itemIds.length);
     }
 
     return cardMap;
   }
 
-  private async collectCardItemsForValidation(): Promise<CardItemInfo[]> {
+  private async collectCardItemsForValidation(
+    onProgress?: (completed: number, total: number) => void,
+  ): Promise<CardItemInfo[]> {
     const search = new Zotero.Search();
     search.addCondition("tag", "is", "card");
     const itemIds = await search.search();
     const items: CardItemInfo[] = [];
 
+    if (itemIds.length === 0) {
+      onProgress?.(0, 0);
+    }
+
+    let completed = 0;
     for (const itemId of itemIds) {
       const item = await Zotero.Items.getAsync(itemId);
-      if (!item) {
-        continue;
+      if (item) {
+        items.push({
+          key: item.key,
+          label: this.describeCardItem(item),
+          itemId: item.id,
+        });
       }
 
-      items.push({
-        key: item.key,
-        label: this.describeCardItem(item),
-        itemId: item.id,
-      });
+      completed++;
+      onProgress?.(completed, itemIds.length);
     }
 
     return items;
@@ -622,9 +817,11 @@ export class AnkiSyncManager {
 
   private async upsertAllCards(
     cards: CardData[],
+    onProgress?: (completed: number, total: number) => void,
   ): Promise<{ added: number; updated: number }> {
     let added = 0;
     let updated = 0;
+    let completed = 0;
 
     for (const card of cards) {
       const existed = await this.ankiConnector.upsertCard(card);
@@ -633,6 +830,9 @@ export class AnkiSyncManager {
       } else {
         added++;
       }
+
+      completed++;
+      onProgress?.(completed, cards.length);
     }
 
     return { added, updated };
@@ -641,8 +841,13 @@ export class AnkiSyncManager {
   /**
    * Sync changes to Anki
    */
-  private async syncToAnki(diff: DiffResult): Promise<SyncStats> {
+  private async syncToAnki(
+    diff: DiffResult,
+    onProgress?: (completed: number, total: number) => void,
+  ): Promise<SyncStats> {
     let newCardsUpdated = 0;
+    let completed = 0;
+    const total = diff.new.length + diff.modified.length + diff.deleted.length;
 
     // Add new cards
     for (const card of diff.new) {
@@ -650,16 +855,23 @@ export class AnkiSyncManager {
       if (existed) {
         newCardsUpdated++;
       }
+
+      completed++;
+      onProgress?.(completed, total);
     }
 
     // Update modified cards
     for (const card of diff.modified) {
       await this.ankiConnector.updateCard(card);
+      completed++;
+      onProgress?.(completed, total);
     }
 
     // Delete removed cards
     for (const cardId of diff.deleted) {
       await this.ankiConnector.deleteCard(cardId);
+      completed++;
+      onProgress?.(completed, total);
     }
 
     return { newCardsUpdated };
