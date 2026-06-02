@@ -819,23 +819,7 @@ export class AnkiSyncManager {
     cards: CardData[],
     onProgress?: (completed: number, total: number) => void,
   ): Promise<{ added: number; updated: number }> {
-    let added = 0;
-    let updated = 0;
-    let completed = 0;
-
-    for (const card of cards) {
-      const existed = await this.ankiConnector.upsertCard(card);
-      if (existed) {
-        updated++;
-      } else {
-        added++;
-      }
-
-      completed++;
-      onProgress?.(completed, cards.length);
-    }
-
-    return { added, updated };
+    return await this.ankiConnector.upsertCards(cards, onProgress);
   }
 
   /**
@@ -845,35 +829,26 @@ export class AnkiSyncManager {
     diff: DiffResult,
     onProgress?: (completed: number, total: number) => void,
   ): Promise<SyncStats> {
-    let newCardsUpdated = 0;
     let completed = 0;
     const total = diff.new.length + diff.modified.length + diff.deleted.length;
+    const reportProgress = (batchCompleted: number) => {
+      onProgress?.(completed + batchCompleted, total);
+    };
 
     // Add new cards
-    for (const card of diff.new) {
-      const existed = await this.ankiConnector.upsertCard(card);
-      if (existed) {
-        newCardsUpdated++;
-      }
-
-      completed++;
-      onProgress?.(completed, total);
-    }
+    const newStats = await this.ankiConnector.upsertCards(
+      diff.new,
+      reportProgress,
+    );
+    completed += diff.new.length;
 
     // Update modified cards
-    for (const card of diff.modified) {
-      await this.ankiConnector.updateCard(card);
-      completed++;
-      onProgress?.(completed, total);
-    }
+    await this.ankiConnector.upsertCards(diff.modified, reportProgress);
+    completed += diff.modified.length;
 
     // Delete removed cards
-    for (const cardId of diff.deleted) {
-      await this.ankiConnector.deleteCard(cardId);
-      completed++;
-      onProgress?.(completed, total);
-    }
+    await this.ankiConnector.deleteCards(diff.deleted, reportProgress);
 
-    return { newCardsUpdated };
+    return { newCardsUpdated: newStats.updated };
   }
 }

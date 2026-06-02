@@ -28,6 +28,22 @@ interface FormattedClozeFields {
   extra: string;
 }
 
+interface AnkiAction {
+  action: string;
+  params?: any;
+}
+
+interface PreparedCardUpsert {
+  existingNoteId: number | null;
+  fields: {
+    Text: string;
+    Extra: string;
+    ZoteroLink: string;
+    ZoteroCardID: string;
+  };
+  metadata: AnkiNoteMetadata;
+}
+
 export class AnkiConnector {
   private deckName = "Default";
   private deckTagPrefix = "deck/";
@@ -235,7 +251,10 @@ export class AnkiConnector {
     try {
       const version = await this.invoke<number>("version");
       return version >= 6;
-    } catch {
+    } catch (e) {
+      Zotero.debug(
+        `[AnkiConnector] Connection test failed for ${getAnkiConnectUrl()}: ${e}`,
+      );
       return false;
     }
   }
@@ -320,6 +339,170 @@ export class AnkiConnector {
     await this.addCard(card);
     return false;
   }
+
+  async upsertCards(
+    cards: CardData[],
+    onProgress?: (completed: number, total: number) => void,
+  ): Promise<{ added: number; updated: number }> {
+    const chunkSize = 25;
+    let added = 0;
+    let updated = 0;
+    let completed = 0;
+
+    for (let start = 0; start < cards.length; start += chunkSize) {
+      const chunk = cards.slice(start, start + chunkSize);
+      const noteIdLists = await this.invokeMulti<number[]>(
+        "lookup-card-notes",
+        chunk.map((card) => ({
+          action: "findNotes",
+          params: {
+            query: `"note:${this.noteTypeName}" "ZoteroCardID:${card.id}"`,
+          },
+        })),
+      );
+      const preparedCards: PreparedCardUpsert[] = [];
+
+      for (let index = 0; index < chunk.length; index++) {
+        preparedCards.push(
+          await this.prepareCardUpsert(chunk[index], noteIdLists[index]?.[0]),
+        );
+      }
+
+      const writeActions: AnkiAction[] = [];
+      for (const prepared of preparedCards) {
+        if (prepared.existingNoteId) {
+          writeActions.push(
+            {
+              action: "updateNote",
+              params: {
+                note: {
+                  id: prepared.existingNoteId,
+                  fields: prepared.fields,
+                  tags: prepared.metadata.tags,
+                },
+              },
+            },
+            {
+              action: "notesInfo",
+              params: { notes: [prepared.existingNoteId] },
+            },
+          );
+          updated++;
+        } else {
+          writeActions.push({
+            action: "addNote",
+            params: {
+              note: {
+                deckName: prepared.metadata.deckName,
+                modelName: this.noteTypeName,
+                fields: prepared.fields,
+                tags: prepared.metadata.tags,
+                options: {
+                  allowDuplicate: false,
+                },
+              },
+            },
+          });
+          added++;
+        }
+      }
+
+      const writeResults = await this.invokeMulti<any>(
+        "write-cards-and-read-card-ids",
+        writeActions,
+      );
+      const moveActions: AnkiAction[] = [];
+      let resultIndex = 0;
+
+      for (const prepared of preparedCards) {
+        if (prepared.existingNoteId) {
+          resultIndex++;
+          const notes = writeResults[resultIndex++] as AnkiNoteInfo[];
+          const cardIds = notes[0]?.cards ?? [];
+
+          if (cardIds.length > 0) {
+            moveActions.push({
+              action: "changeDeck",
+              params: {
+                cards: cardIds,
+                deck: prepared.metadata.deckName,
+              },
+            });
+          }
+        } else {
+          resultIndex++;
+        }
+      }
+
+      await this.invokeMulti("move-cards-to-decks", moveActions);
+
+      for (let index = 0; index < preparedCards.length; index++) {
+        completed++;
+        onProgress?.(completed, cards.length);
+      }
+    }
+
+    return { added, updated };
+  }
+
+  async deleteCards(
+    cardIds: string[],
+    onProgress?: (completed: number, total: number) => void,
+  ): Promise<void> {
+    const chunkSize = 25;
+    let completed = 0;
+
+    for (let start = 0; start < cardIds.length; start += chunkSize) {
+      const chunk = cardIds.slice(start, start + chunkSize);
+      const noteIdLists = await this.invokeMulti<number[]>(
+        "lookup-deleted-card-notes",
+        chunk.map((cardId) => ({
+          action: "findNotes",
+          params: {
+            query: `"note:${this.noteTypeName}" "ZoteroCardID:${cardId}"`,
+          },
+        })),
+      );
+      const deleteActions = noteIdLists
+        .filter((noteIds) => noteIds.length > 0)
+        .map((noteIds) => ({
+          action: "deleteNotes",
+          params: { notes: noteIds },
+        }));
+
+      await this.invokeMulti("delete-cards", deleteActions);
+
+      for (let index = 0; index < chunk.length; index++) {
+        completed++;
+        onProgress?.(completed, cardIds.length);
+      }
+    }
+  }
+
+  private async prepareCardUpsert(
+    card: CardData,
+    existingNoteId?: number,
+  ): Promise<PreparedCardUpsert> {
+    const formattedFields = this.formatClozeFields(card.question, card.answer);
+
+    this.linkStylesInjected = false;
+    const zoteroLink = await this.getZoteroLink(card.itemKey, card.itemId);
+    const metadata = await this.getAnkiNoteMetadata(card.itemId);
+
+    await this.ensureDeck(metadata.deckName);
+
+    return {
+      existingNoteId: existingNoteId ?? null,
+      fields: {
+        Text: formattedFields.text,
+        Extra: formattedFields.extra,
+        ZoteroLink: zoteroLink,
+        ZoteroCardID: card.id,
+      },
+      metadata,
+    };
+  }
+
   /**
    * Generate Zotero URI link for an item
    * For annotations: open-pdf link that jumps to the annotation
@@ -1256,6 +1439,32 @@ export class AnkiConnector {
 
   async syncWithAnkiWeb(): Promise<void> {
     await this.invoke("sync");
+  }
+
+  private async invokeMulti<T = any>(
+    operation: string,
+    actions: AnkiAction[],
+  ): Promise<T[]> {
+    if (actions.length === 0) {
+      return [];
+    }
+
+    const responses = await this.invoke<AnkiResponse<T>[]>("multi", {
+      actions: actions.map((action) => ({
+        ...action,
+        version: 6,
+      })),
+    });
+
+    return responses.map((response, index) => {
+      if (response.error) {
+        throw new Error(
+          `AnkiConnect ${operation} ${actions[index].action} failed: ${response.error}`,
+        );
+      }
+
+      return response.result;
+    });
   }
 
   /**
