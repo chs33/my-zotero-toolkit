@@ -43,9 +43,7 @@ function bindPrefEvents() {
 }
 
 function getPortInput(): HTMLInputElement | null {
-  return (
-    addon.data.prefs?.window.document?.querySelector(
-      `#zotero-prefpane-${config.addonRef}-anki-connect-port`,
-    ) ?? null
-  ) as HTMLInputElement | null;
+  return (addon.data.prefs?.window.document?.querySelector(
+    `#zotero-prefpane-${config.addonRef}-anki-connect-port`,
+  ) ?? null) as HTMLInputElement | null;
 }

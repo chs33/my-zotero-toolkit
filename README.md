@@ -108,3 +108,5 @@ npm run release -- patch
 ```
 
 Use `minor`, `major`, or an explicit version such as `3.2.0` instead of `patch` when appropriate. The command updates the version, creates a release commit and tag, and pushes them. GitHub Actions then builds the add-on, attaches `my-toolkit.xpi` to the versioned GitHub release, and refreshes the update manifest used by installed copies.
+
+If a tag was pushed but its release did not finish, open **Actions → Release → Run workflow** on GitHub and enter the existing tag, such as `v3.1.5`.

@@ -5,65 +5,67 @@ import { CardItemInfo } from "./types";
 declare const ztoolkit: any;
 
 interface ValidationDialogData {
-    missing: CardItemInfo[];
-    _lastButtonId?: string;
-    unloadLock?: {
-        promise: Promise<void>;
-        resolve: () => void;
-    };
+  missing: CardItemInfo[];
+  _lastButtonId?: string;
+  unloadLock?: {
+    promise: Promise<void>;
+    resolve: () => void;
+  };
 }
 
 export class ValidationDialog {
-    async showMissing(missing: CardItemInfo[], total: number): Promise<void> {
-        const dialogData: ValidationDialogData = { missing };
-        const htmlContent = this.buildHtmlContent(missing, total);
+  async showMissing(missing: CardItemInfo[], total: number): Promise<void> {
+    const dialogData: ValidationDialogData = { missing };
+    const htmlContent = this.buildHtmlContent(missing, total);
 
-        const dialogHelper = new ztoolkit.Dialog(2, 1)
-            .setDialogData(dialogData)
-            .addCell(0, 0, {
-                tag: "div",
-                id: "validation-dialog-content",
-                properties: { innerHTML: htmlContent },
-                styles: {
-                    maxHeight: "450px",
-                    overflow: "auto",
-                    padding: "10px",
-                    minWidth: "420px",
-                },
-                listeners: [{
-                    type: "click",
-                    listener: (e: Event) => {
-                        const target = e.target as HTMLElement;
-                        if (target.classList.contains("card-link")) {
-                            e.preventDefault();
-                            const itemId = target.getAttribute("data-item-id");
-                            if (itemId) {
-                                this.jumpToItem(Number(itemId));
-                            }
-                        }
-                    },
-                }],
-            });
+    const dialogHelper = new ztoolkit.Dialog(2, 1)
+      .setDialogData(dialogData)
+      .addCell(0, 0, {
+        tag: "div",
+        id: "validation-dialog-content",
+        properties: { innerHTML: htmlContent },
+        styles: {
+          maxHeight: "450px",
+          overflow: "auto",
+          padding: "10px",
+          minWidth: "420px",
+        },
+        listeners: [
+          {
+            type: "click",
+            listener: (e: Event) => {
+              const target = e.target as HTMLElement;
+              if (target.classList.contains("card-link")) {
+                e.preventDefault();
+                const itemId = target.getAttribute("data-item-id");
+                if (itemId) {
+                  this.jumpToItem(Number(itemId));
+                }
+              }
+            },
+          },
+        ],
+      });
 
-        dialogHelper.addButton("Close", "close");
+    dialogHelper.addButton("Close", "close");
 
-        dialogHelper.open("Missing Anki Cards", {
-            centerscreen: true,
-            resizable: true,
-            fitContent: true,
-            noDialogMode: true,
-            alwaysRaised: false,
-        });
+    dialogHelper.open("Missing Anki Cards", {
+      centerscreen: true,
+      resizable: true,
+      fitContent: true,
+      noDialogMode: true,
+      alwaysRaised: false,
+    });
 
-        if (dialogData.unloadLock?.promise) {
-            await dialogData.unloadLock.promise;
-        }
+    if (dialogData.unloadLock?.promise) {
+      await dialogData.unloadLock.promise;
     }
+  }
 
-    private buildHtmlContent(missing: CardItemInfo[], total: number): string {
-        const parts: string[] = [];
+  private buildHtmlContent(missing: CardItemInfo[], total: number): string {
+    const parts: string[] = [];
 
-        parts.push(`
+    parts.push(`
       <style>
         .validation-dialog {
           font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
@@ -126,15 +128,19 @@ export class ValidationDialog {
       </style>
     `);
 
-        parts.push('<div class="validation-dialog">');
-        parts.push(`<h2>${missing.length} of ${total} card-tagged annotations/notes are missing in Anki</h2>`);
-        parts.push("<p>Select a row to jump to the Zotero item and fix the card before re-running validation.</p>");
+    parts.push('<div class="validation-dialog">');
+    parts.push(
+      `<h2>${missing.length} of ${total} card-tagged annotations/notes are missing in Anki</h2>`,
+    );
+    parts.push(
+      "<p>Select a row to jump to the Zotero item and fix the card before re-running validation.</p>",
+    );
 
-        parts.push("<ul>");
-        missing.forEach((item) => {
-            const label = this.escapeHtml(item.label || item.key);
-            const key = this.escapeHtml(item.key);
-            parts.push(`
+    parts.push("<ul>");
+    missing.forEach((item) => {
+      const label = this.escapeHtml(item.label || item.key);
+      const key = this.escapeHtml(item.key);
+      parts.push(`
         <li>
           <div class="item-row">
             <span class="item-label" title="${label}">${label}</span>
@@ -145,32 +151,32 @@ export class ValidationDialog {
           </div>
         </li>
       `);
-        });
-        parts.push("</ul>");
-        parts.push("</div>");
+    });
+    parts.push("</ul>");
+    parts.push("</div>");
 
-        return parts.join("\n");
-    }
+    return parts.join("\n");
+  }
 
-    private jumpToItem(itemId: number) {
-        try {
-            const zoteroPane = Zotero.getActiveZoteroPane();
-            if (zoteroPane) {
-                zoteroPane.selectItem(itemId);
-            } else {
-                ztoolkit.log("[ValidationDialog] Could not get Zotero pane");
-            }
-        } catch (e) {
-            ztoolkit.log(`[ValidationDialog] Error jumping to item: ${e}`);
-        }
+  private jumpToItem(itemId: number) {
+    try {
+      const zoteroPane = Zotero.getActiveZoteroPane();
+      if (zoteroPane) {
+        zoteroPane.selectItem(itemId);
+      } else {
+        ztoolkit.log("[ValidationDialog] Could not get Zotero pane");
+      }
+    } catch (e) {
+      ztoolkit.log(`[ValidationDialog] Error jumping to item: ${e}`);
     }
+  }
 
-    private escapeHtml(text: string): string {
-        return text
-            .replace(/&/g, "&amp;")
-            .replace(/</g, "&lt;")
-            .replace(/>/g, "&gt;")
-            .replace(/"/g, "&quot;")
-            .replace(/'/g, "&#039;");
-    }
+  private escapeHtml(text: string): string {
+    return text
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#039;");
+  }
 }
