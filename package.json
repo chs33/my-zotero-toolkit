@@ -1,8 +1,8 @@
 {
-  "name": "zotero-plugin-template",
+  "name": "my-zotero-toolkit",
   "type": "module",
   "version": "3.1.4",
-  "description": "Effective modified time, Ankify",
+  "description": "Sync tagged Zotero notes and annotations to Anki",
   "config": {
     "addonName": "MyToolkit",
     "addonID": "my-util@example.com",
@@ -12,13 +12,13 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/windingwind/zotero-plugin-template.git"
+    "url": "git+https://github.com/chs33/my-zotero-toolkit.git"
   },
-  "author": "windingwind",
+  "author": "chs33",
   "bugs": {
-    "url": "https://github.com/windingwind/zotero-plugin-template/issues"
+    "url": "https://github.com/chs33/my-zotero-toolkit/issues"
   },
-  "homepage": "https://github.com/windingwind/zotero-plugin-template#readme",
+  "homepage": "https://github.com/chs33/my-zotero-toolkit#readme",
   "license": "AGPL-3.0-or-later",
   "scripts": {
     "start": "zotero-plugin serve",

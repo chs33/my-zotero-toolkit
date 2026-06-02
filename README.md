@@ -2,14 +2,22 @@
 
 This project is a Zotero plugin that collects tagged notes/annotations and keeps Anki cards in sync through AnkiConnect. It tracks sync state, detects card changes, and updates the native cloze-backed “Zotero” note type with a clean card layout (parent bubble, inline/bulk code styling, math-friendly fonts, etc.).
 
+## Installation
+
+1. Download [`my-toolkit.xpi`](https://github.com/chs33/my-zotero-toolkit/releases/latest/download/my-toolkit.xpi) from the latest GitHub release.
+2. In Zotero, open **Tools → Plugins**.
+3. Click the gear menu, choose **Install Plugin From File...**, and select the downloaded `.xpi` file.
+
+After installation, Zotero checks the GitHub-hosted update manifest for future releases automatically.
+
 ## Workflow
 
 1. **Tag your Zotero content** – any note or annotation with the `#card` tag is considered a candidate. Only one card is produced per item.
 2. **Review the diff** – the confirm dialog summarizes new/changed/deleted cards before anything is sent to Anki.
 3. **AnkiConnect operations** – the target deck and note type are created or updated if missing, cards are upserted (existing `ZoteroCardID`s are updated, not duplicated), and deletions propagate.
 4. **State tracking** – `anki-sync-state.json` stores card IDs and last-modified timestamps so subsequent runs only fetch changed items.
-5. **Validate coverage** – use *Tools → Validate Cards in Anki* at any time to confirm that every `#card` annotation/note already exists in Anki (missing items are summarized in a dialog).
-6. **Force a full update** – use *Tools → Update All Cards in Anki* to upsert every current `#card` annotation/note, ignoring the last sync time.
+5. **Validate coverage** – use _Tools → Validate Cards in Anki_ at any time to confirm that every `#card` annotation/note already exists in Anki (missing items are summarized in a dialog).
+6. **Force a full update** – use _Tools → Update All Cards in Anki_ to upsert every current `#card` annotation/note, ignoring the last sync time.
 
 ## Automatic Sync
 
@@ -37,7 +45,6 @@ Cards go into Anki’s `Default` deck unless a more specific deck can be inferre
 Deck routing tags are sync metadata only: `card` and `deck/...` are not copied into Anki as normal note tags. If the deck tag changes later, the next card update moves the existing Anki card to the new deck.
 
 ### Example
-
 
 ```
 what does np.sum([1, 2, 3]) do
@@ -67,7 +74,7 @@ The parser preserves Zotero’s rich content for notes and adds light markdown s
 
 ### Math
 
-- **Inline math** – Surround math with `$…$`; 
+- **Inline math** – Surround math with `$…$`;
 - **display math** – (`$$…$$`) works too via MathJax conversion.
 
 ### Code
@@ -87,6 +94,17 @@ The parser preserves Zotero’s rich content for notes and adds light markdown s
 - The Anki note type is “Zotero” and must be the plugin's cloze-backed model with fields `Text`, `Extra`, `ZoteroCardID`, and `ZoteroLink`. If you still have the old front/back `Zotero` note type, delete it in Anki before syncing. Decks are created automatically as needed, starting with `Default` unless a `deck/...` tag or a `1. Project` subcollection selects another deck. Customize styling in `src/modules/ankiConnector.ts` if you need different fonts/colors.
 
 ## Q&A
+
 Q: What if i move to a new computer and use this plugin first time on that computer(so i don't have anki-sync-state.json), what will happen if hit sync button?
 
 A: it will create a new anki-sync-state.json with last sync time 0, and looking for all card-tagged note/annotation after 0, which means every thing, and treat them as all updated item and upsert them. So it is equivalently to full resync tot he anki.
+
+## Publishing a Release
+
+The GitHub Actions release workflow publishes an installable `.xpi` whenever a version tag is pushed. From a clean `main` branch, run:
+
+```bash
+npm run release -- patch
+```
+
+Use `minor`, `major`, or an explicit version such as `3.2.0` instead of `patch` when appropriate. The command updates the version, creates a release commit and tag, and pushes them. GitHub Actions then builds the add-on, attaches `my-toolkit.xpi` to the versioned GitHub release, and refreshes the update manifest used by installed copies.
