@@ -39,10 +39,12 @@ The Anki note type is a single native cloze model named `Zotero`. Existing Q&A n
 Cards go into Anki’s `Default` deck unless a more specific deck can be inferred. Deck selection uses this priority:
 
 1. A Zotero deck routing tag wins. Use `deck/some_deck_name` to send that card to `some_deck_name`. For example, a Zotero item tagged with both `card` and `deck/biology` syncs into the Anki deck `biology`.
-2. Without a `deck/...` tag, if the note/annotation, its attachment, or its parent item belongs to a subcollection under `1. Project`, the card syncs into `1.Project::subcollection_name`.
-3. If neither rule applies, the card syncs into `Default`.
+2. Without a `deck/...` tag on the note/annotation, a `deck/some_deck_name` tag on its attachment or parent item sends the card to `some_deck_name`.
+3. Without a `deck/...` tag, if the note/annotation, its attachment, or its parent item belongs to a subcollection under `1. Project`, the card syncs into `1.Project::subcollection_name`.
+4. Without a `deck/...` tag or `1. Project` route, if the note/annotation, its attachment, or its parent item belongs to a subcollection under `4. Archive`, the card syncs into `~archived::subcollection_name`.
+5. If none of the routing rules apply, the card syncs into `Default`.
 
-Deck routing tags are sync metadata only: `card` and `deck/...` are not copied into Anki as normal note tags. If the deck tag changes later, the next card update moves the existing Anki card to the new deck.
+Deck routing tags are sync metadata only: `card` and `deck/...` are not copied into Anki as normal note tags. If the card or parent deck tag changes later, the next card update moves the existing Anki card to the new deck.
 
 ### Example
 
@@ -91,7 +93,7 @@ The parser preserves Zotero’s rich content for notes and adds light markdown s
 
 - Each Zotero item produces exactly one card. Split complex material into multiple notes/annotations if you need multiple QA pairs.
 
-- The Anki note type is “Zotero” and must be the plugin's cloze-backed model with fields `Text`, `Extra`, `ZoteroCardID`, and `ZoteroLink`. If you still have the old front/back `Zotero` note type, delete it in Anki before syncing. Decks are created automatically as needed, starting with `Default` unless a `deck/...` tag or a `1. Project` subcollection selects another deck. Customize styling in `src/modules/ankiConnector.ts` if you need different fonts/colors.
+- The Anki note type is “Zotero” and must be the plugin's cloze-backed model with fields `Text`, `Extra`, `ZoteroCardID`, and `ZoteroLink`. If you still have the old front/back `Zotero` note type, delete it in Anki before syncing. Decks are created automatically as needed, starting with `Default` unless a card or parent `deck/...` tag, a `1. Project` subcollection, or a `4. Archive` subcollection selects another deck. Customize styling in `src/modules/ankiConnector.ts` if you need different fonts/colors.
 
 ## Q&A
 

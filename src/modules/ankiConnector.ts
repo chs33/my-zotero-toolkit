@@ -49,6 +49,8 @@ export class AnkiConnector {
   private deckTagPrefix = "deck/";
   private projectCollectionName = "1. Project";
   private projectDeckName = "1.Project";
+  private archiveCollectionName = "4. Archive";
+  private archiveDeckName = "~archived";
   private noteTypeName = "Zotero";
   private noteTypeFields = ["Text", "Extra", "ZoteroCardID", "ZoteroLink"];
   private knownDeckNames: Set<string> | null = null;
@@ -1117,8 +1119,16 @@ export class AnkiConnector {
       }
 
       if (item && !hasDeckTag) {
+        const parentDeckName = await this.getParentDeckName(item);
+        if (parentDeckName) {
+          deckName = parentDeckName;
+          hasDeckTag = true;
+        }
+      }
+
+      if (item && !hasDeckTag) {
         const collectionDeckName =
-          await this.getProjectCollectionDeckName(item);
+          await this.getCollectionDeckNameFromRoutes(item);
         if (collectionDeckName) {
           deckName = collectionDeckName;
         }
@@ -1144,16 +1154,86 @@ export class AnkiConnector {
     return deckName || null;
   }
 
+  private async getParentDeckName(item: Zotero.Item): Promise<string | null> {
+    const parentItems = await this.getParentCandidateItems(item);
+
+    for (const parentItem of parentItems) {
+      const deckName = this.getItemDeckNameFromTags(parentItem);
+      if (deckName) {
+        return deckName;
+      }
+    }
+
+    return null;
+  }
+
+  private getItemDeckNameFromTags(item: Zotero.Item): string | null {
+    if (typeof item.getTags !== "function") {
+      return null;
+    }
+
+    try {
+      for (const tag of item.getTags()) {
+        const deckName = this.getDeckNameFromTag((tag?.tag ?? "").trim());
+        if (deckName) {
+          return deckName;
+        }
+      }
+    } catch (err) {
+      ztoolkit.log(
+        `[AnkiConnector] Failed to retrieve parent tags for item ${item.id}: ${err}`,
+      );
+    }
+
+    return null;
+  }
+
+  private async getCollectionDeckNameFromRoutes(
+    item: Zotero.Item,
+  ): Promise<string | null> {
+    const projectDeckName = await this.getProjectCollectionDeckName(item);
+    if (projectDeckName) {
+      return projectDeckName;
+    }
+
+    return await this.getArchiveCollectionDeckName(item);
+  }
+
   private async getProjectCollectionDeckName(
     item: Zotero.Item,
+  ): Promise<string | null> {
+    return await this.getCollectionDeckName(
+      item,
+      this.projectCollectionName,
+      this.projectDeckName,
+    );
+  }
+
+  private async getArchiveCollectionDeckName(
+    item: Zotero.Item,
+  ): Promise<string | null> {
+    return await this.getCollectionDeckName(
+      item,
+      this.archiveCollectionName,
+      this.archiveDeckName,
+    );
+  }
+
+  private async getCollectionDeckName(
+    item: Zotero.Item,
+    rootCollectionName: string,
+    rootDeckName: string,
   ): Promise<string | null> {
     const candidateItems = await this.getCollectionCandidateItems(item);
 
     for (const candidateItem of candidateItems) {
       const collectionIds = this.getSortedCollectionIds(candidateItem);
       for (const collectionId of collectionIds) {
-        const deckName =
-          await this.getProjectCollectionDeckNameById(collectionId);
+        const deckName = await this.getCollectionDeckNameById(
+          collectionId,
+          rootCollectionName,
+          rootDeckName,
+        );
         if (deckName) {
           return deckName;
         }
@@ -1170,7 +1250,27 @@ export class AnkiConnector {
     const seenItemIds = new Set<number>();
 
     this.addCollectionCandidate(candidates, seenItemIds, item);
+    await this.addParentCandidateItems(candidates, seenItemIds, item);
 
+    return candidates;
+  }
+
+  private async getParentCandidateItems(
+    item: Zotero.Item,
+  ): Promise<Zotero.Item[]> {
+    const candidates: Zotero.Item[] = [];
+    const seenItemIds = new Set<number>();
+
+    await this.addParentCandidateItems(candidates, seenItemIds, item);
+
+    return candidates;
+  }
+
+  private async addParentCandidateItems(
+    candidates: Zotero.Item[],
+    seenItemIds: Set<number>,
+    item: Zotero.Item,
+  ): Promise<void> {
     const directParent = await this.getDirectParentItem(item);
     this.addCollectionCandidate(candidates, seenItemIds, directParent);
 
@@ -1185,8 +1285,6 @@ export class AnkiConnector {
         directParentTopLevel,
       );
     }
-
-    return candidates;
   }
 
   private addCollectionCandidate(
@@ -1235,12 +1333,14 @@ export class AnkiConnector {
     }
   }
 
-  private getProjectDeckName(collectionName: string): string {
-    return `${this.projectDeckName}::${collectionName}`;
+  private getDeckName(rootDeckName: string, collectionName: string): string {
+    return `${rootDeckName}::${collectionName}`;
   }
 
-  private async getProjectCollectionDeckNameById(
+  private async getCollectionDeckNameById(
     collectionId: number,
+    rootCollectionName: string,
+    rootDeckName: string,
   ): Promise<string | null> {
     let deckName: string | null = null;
 
@@ -1261,8 +1361,8 @@ export class AnkiConnector {
           const parentCollection = await Zotero.Collections.getAsync(parentID);
           const parentName = (parentCollection?.name ?? "").trim();
 
-          if (parentName === this.projectCollectionName) {
-            deckName = this.getProjectDeckName(collectionName);
+          if (parentName === rootCollectionName) {
+            deckName = this.getDeckName(rootDeckName, collectionName);
             break;
           }
 
