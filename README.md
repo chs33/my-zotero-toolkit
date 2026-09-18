@@ -19,6 +19,18 @@ After installation, Zotero checks the GitHub-hosted update manifest for future r
 5. **Validate coverage** – use _Tools → Validate Cards in Anki_ at any time to confirm that every `#card` annotation/note already exists in Anki (missing items are summarized in a dialog).
 6. **Force a full update** – use _Tools → Update All Cards in Anki_ to upsert every current `#card` annotation/note, ignoring the last sync time.
 
+## Copy a Collection Link
+
+Select a collection in Zotero's left-hand collections pane and press
+**Ctrl+C** (Windows/Linux) or **Cmd+C** (macOS). The plugin copies the
+collection's `zotero://select/...` URL to the clipboard, ready to paste into a
+note or another application. Opening the URL selects that collection in
+Zotero.
+
+Zotero 10 supports selecting multiple collection rows. If multiple collections
+are selected, the plugin copies one URL per line. Copy shortcuts elsewhere in
+Zotero keep their normal behavior.
+
 ## Automatic Sync
 
 The toolbar has two Anki controls:

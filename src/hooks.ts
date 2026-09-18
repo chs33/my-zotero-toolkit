@@ -7,6 +7,7 @@ import { config } from "../package.json";
 import { registerPrefsScripts } from "./modules/preferenceScript";
 import { AnkiSyncManager } from "./modules/ankiSync";
 import { UIManager } from "./modules/ui";
+import { CollectionLinkCopier } from "./modules/collectionLinkCopier";
 
 async function onStartup() {
   await Promise.all([
@@ -34,6 +35,8 @@ async function onStartup() {
   addon.data.uiManager.register();
   ztoolkit.log("Anki Sync UI registered");
 
+  addon.data.collectionLinkCopier = new CollectionLinkCopier();
+
   // Load main windows
   await Promise.all(
     Zotero.getMainWindows().map((win) => onMainWindowLoad(win)),
@@ -46,12 +49,15 @@ async function onStartup() {
 async function onMainWindowLoad(win: _ZoteroTypes.MainWindow): Promise<void> {
   addon.data.ztoolkit = createZToolkit();
 
+  addon.data.collectionLinkCopier?.register(win);
+
   // Re-register UI for new windows if needed
   // The UI manager handles this internally, but we can add window-specific setup here if needed
   ztoolkit.log("Main window loaded");
 }
 
 async function onMainWindowUnload(win: Window): Promise<void> {
+  addon.data.collectionLinkCopier?.unregister(win as _ZoteroTypes.MainWindow);
   ztoolkit.unregisterAll();
   addon.data.dialog?.window?.close();
   ztoolkit.log("Main window unloaded");
@@ -85,6 +91,8 @@ async function onShutdown(): Promise<void> {
     ztoolkit.log("Anki Sync Manager shut down");
   }
 
+  addon.data.collectionLinkCopier?.unregisterAll();
+
   // Unregister Effective Modified Time column
   ztoolkit.log("Unregistering Effective Modified Time column...");
   await effectiveModifiedTimeColumn.unregister();
@@ -96,6 +104,7 @@ async function onShutdown(): Promise<void> {
   // Clear references
   addon.data.syncManager = undefined;
   addon.data.uiManager = undefined;
+  addon.data.collectionLinkCopier = undefined;
 
   ztoolkit.log("Plugin shut down complete");
 }
