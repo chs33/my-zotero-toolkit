@@ -5,6 +5,7 @@ import { createZToolkit } from "./utils/ztoolkit";
 import { AnkiSyncManager } from "./modules/ankiSync";
 import { UIManager } from "./modules/ui";
 import { CollectionLinkCopier } from "./modules/collectionLinkCopier";
+import { ItemLinkCopier } from "./modules/itemLinkCopier";
 
 class Addon {
   public data: {
@@ -25,6 +26,7 @@ class Addon {
     syncManager?: AnkiSyncManager;
     uiManager?: UIManager;
     collectionLinkCopier?: CollectionLinkCopier;
+    itemLinkCopier?: ItemLinkCopier;
   };
   // Lifecycle hooks
   public hooks: typeof hooks;
