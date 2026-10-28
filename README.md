@@ -23,17 +23,18 @@ After installation, Zotero checks the GitHub-hosted update manifest for future r
 
 Select a collection in Zotero's left-hand collections pane and press
 **Ctrl+C** (Windows/Linux) or **Cmd+C** (macOS). The plugin copies the
-collection's `zotero://select/...` URL to the clipboard, ready to paste into a
-note or another application. Opening the URL selects that collection in
-Zotero.
+collection as a Markdown link such as
+`[Collection Name](zotero://select/library/collections/ABCD1234)`, ready to
+paste into a note or another application. Opening the URL selects that
+collection in Zotero.
 
 Zotero 10 supports selecting multiple collection rows. If multiple collections
-are selected, the plugin copies one URL per line. Copy shortcuts elsewhere in
-Zotero keep their normal behavior.
+are selected, the plugin copies one Markdown link per line. Copy shortcuts
+elsewhere in Zotero keep their normal behavior.
 
 The same shortcut copies item links when the items pane has focus. If multiple
-items are selected, the plugin copies one `zotero://select/...` item URL per
-line. Opening a copied URL selects that item in its Zotero library.
+items are selected, the plugin copies one Markdown link per line. Opening a
+copied URL selects that item in its Zotero library.
 
 ## Automatic Sync
 

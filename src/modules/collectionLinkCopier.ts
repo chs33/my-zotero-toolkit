@@ -1,3 +1,5 @@
+import { buildMarkdownLink } from "./markdownLink";
+
 type SupportedLibraryType = "user" | "group";
 
 type Zotero10Pane = _ZoteroTypes.ZoteroPane & {
@@ -20,9 +22,9 @@ export function buildCollectionSelectURL(
 }
 
 /**
- * Copies Zotero select URLs when Copy is pressed while the collections tree
- * has focus. The listener is scoped to the tree so native copy behavior in
- * item lists, notes, and text fields remains unchanged.
+ * Copies Markdown links with Zotero select URLs when Copy is pressed while the
+ * collections tree has focus. The listener is scoped to the tree so native
+ * copy behavior in item lists, notes, and text fields remains unchanged.
  */
 export class CollectionLinkCopier {
   private registrations = new Map<
@@ -81,15 +83,16 @@ export class CollectionLinkCopier {
     }
 
     try {
-      const links = collections.map((collection) =>
-        this.getCollectionSelectURL(collection),
-      );
+      const links = collections.map((collection) => {
+        const url = this.getCollectionSelectURL(collection);
+        return buildMarkdownLink(collection.name, url);
+      });
       new ztoolkit.Clipboard().addText(links.join("\n"), "text/unicode").copy();
 
       event.preventDefault();
       event.stopPropagation();
       ztoolkit.log(
-        `[CollectionLinkCopier] Copied ${links.length} collection select URL(s)`,
+        `[CollectionLinkCopier] Copied ${links.length} collection Markdown link(s)`,
       );
     } catch (error) {
       ztoolkit.log(

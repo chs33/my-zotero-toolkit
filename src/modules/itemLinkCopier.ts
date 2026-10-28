@@ -1,3 +1,5 @@
+import { buildMarkdownLink } from "./markdownLink";
+
 type SupportedLibraryType = "user" | "group";
 
 interface ItemTreeRegistration {
@@ -16,9 +18,9 @@ export function buildItemSelectURL(
 }
 
 /**
- * Copies Zotero select URLs when Copy is pressed while the items tree has
- * focus. The listener is scoped to the tree so native copy behavior in notes
- * and text fields remains unchanged.
+ * Copies Markdown links with Zotero select URLs when Copy is pressed while the
+ * items tree has focus. The listener is scoped to the tree so native copy
+ * behavior in notes and text fields remains unchanged.
  */
 export class ItemLinkCopier {
   private registrations = new Map<
@@ -73,13 +75,16 @@ export class ItemLinkCopier {
     }
 
     try {
-      const links = items.map((item) => this.getItemSelectURL(item));
+      const links = items.map((item) => {
+        const url = this.getItemSelectURL(item);
+        return buildMarkdownLink(item.getDisplayTitle(), url);
+      });
       new ztoolkit.Clipboard().addText(links.join("\n"), "text/unicode").copy();
 
       event.preventDefault();
       event.stopPropagation();
       ztoolkit.log(
-        `[ItemLinkCopier] Copied ${links.length} item select URL(s)`,
+        `[ItemLinkCopier] Copied ${links.length} item Markdown link(s)`,
       );
     } catch (error) {
       ztoolkit.log(`[ItemLinkCopier] Failed to copy item URL: ${error}`);
