@@ -1,5 +1,6 @@
 import { config } from "../../package.json";
 import { getString } from "../utils/locale";
+import { getPref, setPref } from "../utils/prefs";
 import {
   DEFAULT_ANKI_CONNECT_PORT,
   getAnkiConnectPort,
@@ -11,6 +12,31 @@ export async function registerPrefsScripts(_window: Window) {
   addon.data.prefs = { window: _window };
   updatePrefsUI();
   bindPrefEvents();
+  bindLogseqPrefs(_window);
+}
+
+function bindLogseqPrefs(win: Window) {
+  const keys = [
+    "logseqEnabled",
+    "logseqGraph",
+    "logseqProperty",
+    "logseqCLIPath",
+  ] as const;
+  for (const key of keys) {
+    const input = win.document.getElementById(
+      `zotero-prefpane-${config.addonRef}-${key}`,
+    ) as HTMLInputElement | null;
+    if (!input) continue;
+    if (key === "logseqEnabled") input.checked = getPref(key);
+    else input.value = getPref(key);
+    if (input.dataset.logseqBound === "true") continue;
+    input.dataset.logseqBound = "true";
+    input.addEventListener("change", () => {
+      if (key === "logseqEnabled") setPref(key, input.checked);
+      else setPref(key, input.value.trim());
+      addon.data.logseqCollectionPanel?.refresh();
+    });
+  }
 }
 
 function updatePrefsUI() {

@@ -11,6 +11,10 @@ declare namespace _ZoteroTypes {
       "input": string;
       "autoSyncEnabled": boolean;
       "ankiConnectPort": number;
+      "logseqEnabled": boolean;
+      "logseqGraph": string;
+      "logseqProperty": string;
+      "logseqCLIPath": string;
     };
   }
 }

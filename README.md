@@ -36,6 +36,31 @@ The same shortcut copies item links when the items pane has focus. If multiple
 items are selected, the plugin copies one Markdown link per line. Opening a
 copied URL selects that item in its Zotero library.
 
+## Logseq DB Collection Pages
+
+Selecting a Zotero collection shows its linked Logseq pages below the item count
+in the right-hand pane while no item is selected. Click a page title to open it
+in Logseq. Multiple selected collections show the combined list without duplicate
+pages; selecting an item restores Zotero's normal item view.
+
+The defaults are graph **logseq-notes** and property **Zotero Collection**.
+The property can contain multiple values, each holding a collection URL or a
+Markdown collection link copied by this plugin, for example:
+`[Collection label](zotero://select/library/collections/ABCD1234)`.
+Only the URL's library scope and collection key are matched. Collection labels
+are ignored, so renaming a collection does not break the link. Pages linked only
+to a subcollection are shown when that subcollection is selected.
+
+The plugin queries the local **Logseq DB CLI** using read-only queries; a separate
+Logseq HTTP API setup is not needed. In **Settings → MyToolkit → Logseq DB**, you
+can enable or disable the panel and change the graph, property, or CLI executable
+path. An empty CLI path checks `~/.local/bin/logseq` and then `PATH`. The CLI must
+be installed separately and able to query the graph on this computer.
+
+Results are cached for 15 seconds when switching collections. Use **Refresh** in
+the panel to reload after editing the property in Logseq. If the CLI is unavailable
+or a query fails, the panel shows a retryable error and leaves Zotero usable.
+
 ## Automatic Sync
 
 The toolbar has two Anki controls:
@@ -120,12 +145,37 @@ A: it will create a new anki-sync-state.json with last sync time 0, and looking 
 
 ## Publishing a Release
 
-The GitHub Actions release workflow publishes an installable `.xpi` whenever a version tag is pushed. From a clean `main` branch, run:
+Push your committed changes to `main` to publish a release automatically:
 
 ```bash
-npm run release -- patch
+git push origin main
 ```
 
-Use `minor`, `major`, or an explicit version such as `3.2.0` instead of `patch` when appropriate. The command updates the version, creates a release commit and tag, and pushes them. GitHub Actions then builds the add-on, attaches `my-toolkit.xpi` to the versioned GitHub release, and refreshes the update manifest used by installed copies.
+GitHub Actions increments the patch version in `package.json` and
+`package-lock.json`, builds the plugin, and then pushes a release commit and
+version tag back to `main`. It publishes `my-toolkit.xpi` to the versioned GitHub
+release and refreshes the update manifest used by installed copies. Zotero
+installs the newer version on its next update check when automatic plugin
+updates are enabled.
 
-If a tag was pushed but its release did not finish, open **Actions → Release → Run workflow** on GitHub and enter the existing tag, such as `v3.1.5`.
+The workflow uses GitHub's built-in `GITHUB_TOKEN`; no personal access token is
+needed. Repository rules must allow that token to push the release commit to
+`main` and create version tags. These bot pushes do not trigger another release.
+Run `git pull --rebase origin main` before making your next changes to pick up the
+automatic version commit.
+
+Releases run one at a time to protect the shared update manifest. Superseded
+`main` commits are skipped in favor of the latest push. If `main` advances during
+the build, the release commit and tag are rejected together, and the newer
+push's workflow handles the release.
+
+Version tags still trigger releases. For a minor, major, or explicit version,
+run `npm run release -- minor`, `npm run release -- major`, or, for example,
+`npm run release -- 3.2.0` from a clean, up-to-date `main` branch. A commit that
+already has its matching version tag is handled by the tag workflow without an
+extra patch bump.
+
+If a version tag exists but publication failed, open **Actions → Release → Run
+workflow** on GitHub and enter that tag, such as `v3.1.10`. If a partial GitHub
+release already exists for that tag, delete that incomplete versioned release
+before retrying; keep the tag and the separate **Release Manifest** release.

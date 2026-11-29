@@ -9,6 +9,7 @@ import { AnkiSyncManager } from "./modules/ankiSync";
 import { UIManager } from "./modules/ui";
 import { CollectionLinkCopier } from "./modules/collectionLinkCopier";
 import { ItemLinkCopier } from "./modules/itemLinkCopier";
+import { LogseqCollectionPanel } from "./modules/logseqCollectionPanel";
 
 async function onStartup() {
   await Promise.all([
@@ -38,6 +39,7 @@ async function onStartup() {
 
   addon.data.collectionLinkCopier = new CollectionLinkCopier();
   addon.data.itemLinkCopier = new ItemLinkCopier();
+  addon.data.logseqCollectionPanel = new LogseqCollectionPanel();
 
   // Load main windows
   await Promise.all(
@@ -53,6 +55,7 @@ async function onMainWindowLoad(win: _ZoteroTypes.MainWindow): Promise<void> {
 
   addon.data.collectionLinkCopier?.register(win);
   addon.data.itemLinkCopier?.register(win);
+  addon.data.logseqCollectionPanel?.register(win);
 
   // Re-register UI for new windows if needed
   // The UI manager handles this internally, but we can add window-specific setup here if needed
@@ -62,6 +65,7 @@ async function onMainWindowLoad(win: _ZoteroTypes.MainWindow): Promise<void> {
 async function onMainWindowUnload(win: Window): Promise<void> {
   addon.data.collectionLinkCopier?.unregister(win as _ZoteroTypes.MainWindow);
   addon.data.itemLinkCopier?.unregister(win as _ZoteroTypes.MainWindow);
+  addon.data.logseqCollectionPanel?.unregister(win as _ZoteroTypes.MainWindow);
   ztoolkit.unregisterAll();
   addon.data.dialog?.window?.close();
   ztoolkit.log("Main window unloaded");
@@ -97,6 +101,7 @@ async function onShutdown(): Promise<void> {
 
   addon.data.collectionLinkCopier?.unregisterAll();
   addon.data.itemLinkCopier?.unregisterAll();
+  addon.data.logseqCollectionPanel?.shutdown();
 
   // Unregister Effective Modified Time column
   ztoolkit.log("Unregistering Effective Modified Time column...");
@@ -111,6 +116,7 @@ async function onShutdown(): Promise<void> {
   addon.data.uiManager = undefined;
   addon.data.collectionLinkCopier = undefined;
   addon.data.itemLinkCopier = undefined;
+  addon.data.logseqCollectionPanel = undefined;
 
   ztoolkit.log("Plugin shut down complete");
 }
