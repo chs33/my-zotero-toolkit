@@ -1,7 +1,7 @@
 {
   "name": "my-zotero-toolkit",
   "type": "module",
-  "version": "3.1.9",
+  "version": "3.1.10",
   "description": "Sync tagged Zotero notes and annotations to Anki",
   "config": {
     "addonName": "MyToolkit",
