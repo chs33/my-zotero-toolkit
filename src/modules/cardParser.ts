@@ -120,12 +120,13 @@ export class CardParser {
     // Convert line and paragraph structures to plain text markers
     text = text.replace(/<br\s*\/?>/gi, "\n");
     text = text.replace(/<\/p>/gi, "\n\n");
-    text = text.replace(/<p[^>]*>/gi, "");
+    text = text.replace(/<p\b[^>]*>/gi, "");
     text = text.replace(
       /<\/?(?:div|section|article|blockquote|h[1-6]|ul|ol|table|tr|td|th)\b[^>]*>/gi,
       "\n",
     );
-    text = text.replace(/<hr[^>]*>/gi, "\n\n");
+    // Zotero's note editor renders a standalone --- as a horizontal rule.
+    text = text.replace(/<hr\b[^>]*>/gi, "\n---\n");
 
     // Remove attributes from allowed tags
     text = text.replace(

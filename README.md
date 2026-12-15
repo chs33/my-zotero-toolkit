@@ -130,7 +130,8 @@ The parser preserves Zotero’s rich content for notes and adds light markdown s
 
 - A standalone `---` line starts card content for that note/annotation (three or more hyphens).
 - Everything above the first marker, and the marker itself, is ignored during card extraction. Keep personal comments or scratch text above it and the question/answer below it.
-- Put the marker on its own unformatted line, outside a code block. Without a marker, the whole item is parsed as before. `===` is ordinary text and no longer stops parsing.
+- In notes, the horizontal rule Zotero creates from `---` also acts as the marker. In annotations, put `---` on its own unformatted line. Keep markers outside code blocks.
+- Without a marker, the whole item is parsed as before. `===` is ordinary text and no longer stops parsing.
 
 ## Tips & Limitations
 
