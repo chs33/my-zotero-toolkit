@@ -126,10 +126,11 @@ The parser preserves Zotero’s rich content for notes and adds light markdown s
 - **Inline code** – Use backticks (`` `snippet` ``); rendered as a grey pill.
 - **Code blocks** – either triple backticks or Zotero’s `<pre>` blocks. Multi-line code renders in a single rounded bubble that spans the full block.
 
-### Stop Marker
+### Card Start Marker
 
-- A standalone `===` line stops parsing for that note/annotation.
-- Anything after `===` is ignored during card extraction, so you can keep private comments or sync-irrelevant scratch text below it.
+- A standalone `---` line starts card content for that note/annotation (three or more hyphens).
+- Everything above the first marker, and the marker itself, is ignored during card extraction. Keep personal comments or scratch text above it and the question/answer below it.
+- Put the marker on its own unformatted line, outside a code block. Without a marker, the whole item is parsed as before. `===` is ordinary text and no longer stops parsing.
 
 ## Tips & Limitations
 

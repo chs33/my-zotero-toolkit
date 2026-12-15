@@ -88,7 +88,7 @@ export class ItemCollector {
       return null;
     }
 
-    // Parse as single card (no --- separators needed)
+    // Parse as a single card, respecting the content start marker.
     const { question, answer } = this.parser.extractQuestionAnswer(content);
 
     if (!question) {

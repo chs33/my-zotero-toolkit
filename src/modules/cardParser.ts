@@ -2,7 +2,7 @@
 
 const CODE_BLOCK_REGEX = /<pre><code>[\s\S]*?<\/code><\/pre>/gi;
 const ANSWER_MARKER_REGEX = /^-\s+/;
-const PARSE_STOP_MARKER_REGEX = /^={3,}$/;
+const PARSE_START_MARKER_REGEX = /^-{3,}$/;
 const ZERO_WIDTH_REGEX = /^(?:\u200B|\u200C|\u200D|\uFEFF)+/u;
 const LIST_ITEM_TOKEN = "__ZOTERO_LIST_ITEM__";
 const FENCED_CODE_TOKEN = (idx: number) => `\uFFF0FC${idx}\uFFF0`;
@@ -18,7 +18,7 @@ type ListContext = { type: "ul" | "ol"; counter: number };
 
 export class CardParser {
   /**
-   * Extract question and answer from content (no --- separators)
+   * Extract one question and answer after the first standalone --- line, if any.
    */
   extractQuestionAnswer(content: string): {
     question: string;
@@ -29,7 +29,7 @@ export class CardParser {
     }
 
     const { tokenizedContent, restoreCodeBlocks } = this.tokenizeCodeBlocks(
-      this.truncateAtStopMarker(content),
+      this.discardBeforeStartMarker(content),
     );
 
     const lines = tokenizedContent.split("\n");
@@ -250,19 +250,21 @@ export class CardParser {
     return text.replace(/\r\n/g, "\n");
   }
 
-  private truncateAtStopMarker(content: string): string {
+  private discardBeforeStartMarker(content: string): string {
     const { tokenizedContent, restoreCodeBlocks } =
       this.tokenizeCodeBlocks(content);
     const lines = tokenizedContent.split("\n");
-    const stopIndex = lines.findIndex((line) =>
-      PARSE_STOP_MARKER_REGEX.test(line.trim().replace(ZERO_WIDTH_REGEX, "")),
+    const startIndex = lines.findIndex((line) =>
+      PARSE_START_MARKER_REGEX.test(line.trim().replace(ZERO_WIDTH_REGEX, "")),
     );
 
-    if (stopIndex === -1) {
+    if (startIndex === -1) {
       return content;
     }
 
-    return restoreCodeBlocks(lines.slice(0, stopIndex).join("\n")).trimEnd();
+    return restoreCodeBlocks(
+      lines.slice(startIndex + 1).join("\n"),
+    ).trimStart();
   }
 
   private tokenizeCodeBlocks(content: string): {
@@ -335,6 +337,7 @@ export class CardParser {
 
         if (tag === "li") {
           if (isClosing) {
+            result = CardParser.ensureListLineBreak(result);
             return "";
           }
 
