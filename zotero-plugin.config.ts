@@ -1,8 +1,18 @@
 import { defineConfig } from "zotero-plugin-scaffold";
+import { execFileSync } from "node:child_process";
+import { resolve } from "node:path";
 import pkg from "./package.json";
 
+const sketch = "vendor/scholar-sketch";
+
 export default defineConfig({
-  source: ["src", "addon"],
+  source: [
+    "src",
+    "addon",
+    `${sketch}/src`,
+    `${sketch}/addon`,
+    `${sketch}/packages`,
+  ],
   dist: ".scaffold/build",
   name: pkg.config.addonName,
   id: pkg.config.addonID,
@@ -14,6 +24,16 @@ export default defineConfig({
     "https://github.com/{{owner}}/{{repo}}/releases/download/v{{version}}/{{xpiName}}.xpi",
 
   build: {
+    hooks: {
+      "build:bundle": ({ dist }) => {
+        // Run Scholar Sketch's scaffold in its own workspace so its Fluent
+        // messages, preferences and toolkit stay independent of MyToolkit.
+        execFileSync(process.execPath, ["embed.mjs", resolve(dist, "addon")], {
+          cwd: sketch,
+          stdio: "inherit",
+        });
+      },
+    },
     assets: ["addon/**/*.*"],
     define: {
       ...pkg.config,
@@ -37,6 +57,11 @@ export default defineConfig({
         outfile: `.scaffold/build/addon/content/scripts/${pkg.config.addonRef}.js`,
       },
     ],
+  },
+
+  server: {
+    // Reserve the interactive debugger for development sessions.
+    devtools: process.env.NODE_ENV !== "test",
   },
 
   test: {

@@ -6,6 +6,8 @@
  */
 
 var chromeHandle;
+var sketchChromeHandle;
+var scholarSketch;
 
 function install(data, reason) {}
 
@@ -32,17 +34,66 @@ async function startup({ id, version, resourceURI, rootURI }, reason) {
     ctx,
   );
   await Zotero.__addonInstance__.hooks.onStartup();
+
+  // Keep the original toolkit available on versions before Scholar Sketch.
+  if (Number.parseInt(Zotero.version, 10) >= 9) {
+    try {
+      const { AddonManager } = ChromeUtils.importESModule(
+        "resource://gre/modules/AddonManager.sys.mjs",
+      );
+      const standalone = await AddonManager.getAddonByID("bamboo@@linxzh.com");
+      if (standalone?.isActive || Zotero.ScholarSketch) return;
+
+      // Give the second bundle its own addon and ztoolkit globals. Both
+      // bundles read Fluent resources from the root of the same XPI.
+      const content = rootURI + "scholar-sketch/content/";
+      sketchChromeHandle = aomStartup.registerChrome(manifestURI, [
+        ["content", "bamboo", content],
+      ]);
+      const sketchContext = { rootURI };
+      sketchContext._globalThis = sketchContext;
+      Services.scriptloader.loadSubScript(
+        content + "scripts/bamboo.js",
+        sketchContext,
+      );
+      scholarSketch = sketchContext.addon;
+      await scholarSketch.hooks.onStartup();
+    } catch (error) {
+      Zotero.logError(error);
+      await shutdownScholarSketch(false);
+    }
+  }
 }
 
 async function onMainWindowLoad({ window }, reason) {
   await Zotero.__addonInstance__?.hooks.onMainWindowLoad(window);
+  await scholarSketch?.hooks.onMainWindowLoad(window);
 }
 
 async function onMainWindowUnload({ window }, reason) {
-  await Zotero.__addonInstance__?.hooks.onMainWindowUnload(window);
+  try {
+    await scholarSketch?.hooks.onMainWindowUnload(window);
+  } finally {
+    await Zotero.__addonInstance__?.hooks.onMainWindowUnload(window);
+  }
+}
+
+async function shutdownScholarSketch(isAppShutdown) {
+  try {
+    await scholarSketch?.hooks.onShutdown(isAppShutdown);
+  } catch (error) {
+    Zotero.logError(error);
+  } finally {
+    scholarSketch = null;
+    if (!isAppShutdown) {
+      sketchChromeHandle?.destruct();
+      sketchChromeHandle = null;
+    }
+  }
 }
 
 async function shutdown({ id, version, resourceURI, rootURI }, reason) {
+  await shutdownScholarSketch(reason === APP_SHUTDOWN);
   if (reason === APP_SHUTDOWN) {
     return;
   }

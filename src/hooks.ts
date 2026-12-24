@@ -119,6 +119,14 @@ async function onShutdown(): Promise<void> {
   addon.data.logseqCollectionPanel = undefined;
 
   ztoolkit.log("Plugin shut down complete");
+  addon.data.alive = false;
+  addon.data.initialized = false;
+  // Do not leave an obsolete instance available to the next bootstrap load.
+  // @ts-expect-error - Plugin instance is not typed
+  if (Zotero[config.addonInstance] === addon) {
+    // @ts-expect-error - Plugin instance is not typed
+    delete Zotero[config.addonInstance];
+  }
 }
 
 // Empty stub functions for the example modules to call

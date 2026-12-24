@@ -1,8 +1,13 @@
 {
   "name": "my-zotero-toolkit",
   "type": "module",
+<<<<<<< Updated upstream
   "version": "3.1.12",
   "description": "Sync tagged Zotero notes and annotations to Anki",
+=======
+  "version": "3.1.11",
+  "description": "Sync Zotero notes and annotations to Anki, edit Markdown, and create whiteboards and slides",
+>>>>>>> Stashed changes
   "config": {
     "addonName": "MyToolkit",
     "addonID": "my-util@example.com",
@@ -59,5 +64,8 @@
         }
       }
     ]
-  }
+  },
+  "workspaces": [
+    "vendor/scholar-sketch"
+  ]
 }

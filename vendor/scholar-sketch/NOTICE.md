@@ -1,0 +1,16 @@
+# Scholar Sketch in MyToolkit
+
+Adapted from [Scholar Sketch 0.2.34](https://github.com/l0o0/scholar-sketch/tree/fa9013e6dd6680746400194723cd87387bf09d80)
+by l0o0 and contributors, licensed under AGPL-3.0-or-later. See LICENSE.
+
+MyToolkit modifications, December 2026
+
+- Embedded the runtime, editor, whiteboard, slides, renderer and assets as an
+  npm workspace. Development demos and standalone release tooling are omitted.
+- Used MyToolkit's plugin ID and bootstrap for registration and cleanup. Kept
+  Scholar Sketch's API, preference keys, file formats and local storage paths.
+- Applied the upstream Lezer patch during bundling. The example whiteboard
+  remains available from Help and is no longer created on first launch.
+
+Source for the combined plugin is available in the
+[MyToolkit repository](https://github.com/chs33/my-zotero-toolkit).

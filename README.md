@@ -10,6 +10,34 @@ This project is a Zotero plugin that collects tagged notes/annotations and keeps
 
 After installation, Zotero checks the GitHub-hosted update manifest for future releases automatically.
 
+## Scholar Sketch
+
+On Zotero 9 and 10, MyToolkit includes [Scholar Sketch](https://github.com/l0o0/scholar-sketch)
+by l0o0 and contributors. Install only the MyToolkit XPI. If you already use
+the standalone Scholar Sketch plugin, disable it and restart Zotero to switch
+to the bundled copy. MyToolkit skips its copy when the standalone plugin is
+active at startup. Both use the same Scholar Sketch preferences and data.
+
+- Choose **Scholar Sketch → New Markdown Note…** to write a note. Select a
+  paper first to attach the note to it. Type `[[` to link notes and papers.
+- Choose **Scholar Sketch → New Whiteboard…** and drag papers or annotations
+  onto the board. You can also create slide decks from a board outline.
+- Use **Help → Scholar Sketch: Create Example Whiteboard** for a tutorial.
+  MyToolkit leaves your library unchanged by the tutorial until you request it.
+- Open **Settings → Scholar Sketch** for editing preferences, shortcuts and
+  local MCP connections. On Zotero 10 the MCP endpoint uses Zotero's local
+  HTTP server. Access requires a grant.
+
+Markdown and whiteboard files are Zotero attachments. Anki sync continues to
+read tagged native notes and annotations.
+
+### Building from source
+
+Use Node.js 24 and run `npm ci` followed by `npm run build` from the repository
+root. The result is one `.scaffold/build/my-toolkit.xpi`. The npm workspace in
+[`vendor/scholar-sketch`](vendor/scholar-sketch/NOTICE.md) contains the
+upstream runtime, attribution, and build adaptations.
+
 ## Workflow
 
 1. **Tag your Zotero content** – any note or annotation with the `#card` tag is considered a candidate. Only one card is produced per item.
