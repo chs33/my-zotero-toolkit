@@ -1,7 +1,7 @@
 {
   "name": "my-zotero-toolkit",
   "type": "module",
-  "version": "3.1.16",
+  "version": "3.1.17",
   "description": "Sync Zotero notes and annotations to Anki, edit Markdown, and create whiteboards and slides",
   "config": {
     "addonName": "MyToolkit",
