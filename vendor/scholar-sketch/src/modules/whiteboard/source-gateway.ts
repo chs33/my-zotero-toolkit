@@ -27,8 +27,6 @@ export interface SourceGatewayDependencies {
   ): { libraryType: string; groupID?: number } | null;
   groupLibraryID(groupID: number): number | null;
   getByLibraryAndKey(libraryID: number, key: string): Zotero.Item | null;
-  cleanTags(html: string): string;
-  unescapeHTML(html: string): string;
   readAnnotationImage(item: Zotero.Item): Promise<string | undefined>;
   openItem(item: Zotero.Item): Promise<void>;
   openNote(item: Zotero.Item): Promise<void>;
@@ -61,10 +59,10 @@ export interface ZoteroSourceGateway {
   open(descriptor: AcademicSourceDescriptor): Promise<void>;
 }
 
-type NoteUtilities = Pick<
-  SourceGatewayDependencies,
-  "cleanTags" | "unescapeHTML"
->;
+interface NoteUtilities {
+  cleanTags(html: string): string;
+  unescapeHTML(html: string): string;
+}
 type LibraryRef = LiteratureSource["library"];
 type ChildItemLookup = { getByID(itemID: number): Zotero.Item | null };
 type GatewayDependencies = SourceGatewayDependencies & Partial<ChildItemLookup>;
@@ -129,8 +127,7 @@ export function createZoteroSourceGateway(
   function acquisition(item: Zotero.Item): AcademicAcquisition {
     if (item.isRegularItem())
       return literatureAcquisition(item, libraryRef(item.libraryID));
-    if (item.isNote())
-      return noteAcquisition(item, libraryRef(item.libraryID), deps);
+    if (item.isNote()) return noteAcquisition(item, libraryRef(item.libraryID));
     if (item.isAnnotation())
       return quoteAcquisition(item, libraryRef(item.libraryID));
     if (item.isAttachment())
@@ -193,7 +190,7 @@ export function createZoteroSourceGateway(
       return unavailable(nodeId, generation, "parent-mismatch");
 
     try {
-      let resolved = await acquisitionForDescriptor(item, descriptor, deps);
+      let resolved = await acquisitionForDescriptor(item, descriptor);
       if (resolved.kind === "quote")
         resolved = await withQuoteImage(item, resolved);
       return { nodeId, generation, status: "resolved", acquisition: resolved };
@@ -340,7 +337,7 @@ export function createZoteroSourceGateway(
         unavailableMessages["item-missing"],
       );
     try {
-      return noteForSource(note, source, deps);
+      return noteForSource(note, source);
     } catch (error) {
       if (error instanceof SourceIntegrityError) {
         throw new SourceGatewayError(
@@ -381,7 +378,7 @@ export function createZoteroSourceGateway(
         return;
       }
       if (descriptor.kind === "note") {
-        noteForSource(item, descriptor.source, deps);
+        noteForSource(item, descriptor.source);
         await deps.openNote(item);
         return;
       }
@@ -483,7 +480,6 @@ function attachmentAcquisition(
 function noteAcquisition(
   item: Zotero.Item,
   library: LibraryRef,
-  utilities: NoteUtilities,
 ): Extract<AcademicAcquisition, { kind: "note" }> {
   const parent = item.parentItem;
   return {
@@ -493,10 +489,6 @@ function noteAcquisition(
       noteKey: item.key,
       ...(parent?.isRegularItem() ? { itemKey: parent.key } : {}),
     },
-    ...(item.getNoteTitle()
-      ? { sourceSnapshot: { title: item.getNoteTitle() } }
-      : {}),
-    content: noteHtmlToText(item.getNote(), utilities),
   };
 }
 
@@ -532,7 +524,6 @@ function quoteAcquisition(
 function acquisitionForDescriptor(
   item: Zotero.Item,
   descriptor: AcademicSourceDescriptor,
-  utilities: NoteUtilities,
 ): Promise<AcademicAcquisition> {
   if (descriptor.kind === "literature") {
     if (!item.isRegularItem()) throw new SourceIntegrityError("wrong-kind");
@@ -541,7 +532,7 @@ function acquisitionForDescriptor(
     );
   }
   if (descriptor.kind === "note")
-    return Promise.resolve(noteForSource(item, descriptor.source, utilities));
+    return Promise.resolve(noteForSource(item, descriptor.source));
   if (descriptor.kind === "attachment") {
     if (!item.isAttachment() || item.key !== descriptor.source.attachmentKey) {
       throw new SourceIntegrityError("wrong-kind");
@@ -565,7 +556,6 @@ async function attachmentAcquisitionAsync(
 function noteForSource(
   item: Zotero.Item,
   source: NoteSource,
-  utilities: NoteUtilities,
 ): Extract<AcademicAcquisition, { kind: "note" }> {
   if (!item.isNote()) throw new SourceIntegrityError("wrong-kind");
   const parent = item.parentItem;
@@ -578,7 +568,7 @@ function noteForSource(
   if (!source.itemKey && parent && !parent.isRegularItem()) {
     throw new SourceIntegrityError("parent-mismatch");
   }
-  const acquired = noteAcquisition(item, source.library, utilities);
+  const acquired = noteAcquisition(item, source.library);
   if (acquired.source.noteKey !== source.noteKey)
     throw new SourceIntegrityError("parent-mismatch");
   return { ...acquired, source };
@@ -864,8 +854,6 @@ function productionDependencies(
     getByLibraryAndKey: (libraryID, key) =>
       zotero.Items.getByLibraryAndKey(libraryID, key) || null,
     getByID: (itemID) => zotero.Items.get(itemID) || null,
-    cleanTags: (html) => zotero.Utilities.cleanTags(html),
-    unescapeHTML: (html) => zotero.Utilities.unescapeHTML(html),
     readAnnotationImage: async (item) => {
       // Some test/development hosts do not provide the annotation image cache.
       if (!zotero.Annotations) return undefined;

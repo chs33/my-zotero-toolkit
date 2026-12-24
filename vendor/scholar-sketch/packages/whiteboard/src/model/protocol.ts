@@ -25,7 +25,6 @@ import type {
   LiteratureSnapshot,
   LiteratureSource,
   NoteSource,
-  NoteSourceSnapshot,
   QuoteSnapshot,
   QuoteSource,
 } from "./academic";
@@ -38,7 +37,6 @@ import {
   parseQuoteSource,
   parseLiteratureSnapshot,
   parseQuoteSnapshot,
-  parseNoteSourceSnapshot,
   type CanvasDocument,
 } from "./document";
 import { parseNoteTemplate, type NoteTemplate } from "./note-template";
@@ -74,6 +72,8 @@ export interface WhiteboardLabels {
   slidesFromCanvas?: string;
   askCards?: string;
   saveAsNote?: string;
+  legacyNote?: string;
+  saveAsNativeNote?: string;
   minimap?: string;
   pen?: string;
   noteEdit?: string;
@@ -445,8 +445,6 @@ export type AcademicAcquisition =
   | {
       kind: "note";
       source: NoteSource;
-      sourceSnapshot?: NoteSourceSnapshot;
-      content: string;
     }
   | { kind: "quote"; source: QuoteSource; snapshot: QuoteSnapshot }
   | {
@@ -628,6 +626,12 @@ export type CanvasCardCommand =
   | { command: "paste"; pasteId: string; expiresAt: number }
   | { command: "ask"; question: string; nodeIds: string[] }
   | {
+      command: "linkNativeNote";
+      nodeId: string;
+      text: string;
+      source: NoteSource;
+    }
+  | {
       command: "linkNote";
       nodeId: string;
       /** The card text that was saved; the card is left alone if it changed. */
@@ -677,10 +681,11 @@ export type ParentToWhiteboardMessage = WhiteboardProtocolMessage &
         payload: { requestId: string; result: CanvasAssetReadResult };
       }
     | {
-        /** Current Markdown of a referenced note, or null when unreadable. */
+        /** Preview only. Native notes return plain text, never editable Markdown. */
         type: "notePreviewResult";
         payload: { requestId: string; markdown: string | null };
       }
+    | { type: "nativeNoteChanged"; payload: { source: NoteSource } }
     | { type: "noteEditResult"; payload: NoteEditResult }
     | {
         type: "canvasPasteAssetsReady";
@@ -817,7 +822,11 @@ export type WhiteboardToParentBody =
     }
   | {
       type: "readNotePreview";
-      payload: { requestId: string; source: AttachmentSource };
+      payload: { requestId: string; source: AttachmentSource | NoteSource };
+    }
+  | {
+      type: "openNativeNote";
+      payload: { nodeId: string; source: NoteSource };
     }
   | { type: "editNote"; payload: NoteEditRequest }
   | { type: "canvasCardReply"; payload: CanvasCardReply }
@@ -926,6 +935,7 @@ const activeWhiteboardToParentTypes = {
   snapshot: true,
   readCanvasAsset: true,
   readNotePreview: true,
+  openNativeNote: true,
   editNote: true,
   canvasCardReply: true,
   canvasCardAction: true,
@@ -967,6 +977,7 @@ const activeParentToWhiteboardTypes = {
   requestSnapshot: true,
   canvasAssetResult: true,
   notePreviewResult: true,
+  nativeNoteChanged: true,
   noteEditResult: true,
   canvasPasteAssetsReady: true,
   canvasCardCommand: true,
@@ -1193,6 +1204,8 @@ const whiteboardLabelStringKeys: Record<
   slidesFromCanvas: true,
   askCards: true,
   saveAsNote: true,
+  legacyNote: true,
+  saveAsNativeNote: true,
   minimap: true,
   pen: true,
   noteEdit: true,
@@ -1501,6 +1514,8 @@ function isWhiteboardLabels(value: unknown): value is WhiteboardLabels {
     "slidesFromCanvas",
     "askCards",
     "saveAsNote",
+    "legacyNote",
+    "saveAsNativeNote",
     "minimap",
     "pen",
     "noteEdit",
@@ -1757,17 +1772,8 @@ function isAcademicAcquisition(value: unknown): boolean {
   }
   return (
     value.kind === "note" &&
-    hasExactKeys(value, ["kind", "source", "content"], ["sourceSnapshot"]) &&
-    isNoteSource(value.source) &&
-    isString(value.content) &&
-    (hasOwn(value, "sourceSnapshot")
-      ? value.sourceSnapshot === undefined ||
-        matchesParsedAcademicFields(
-          value.sourceSnapshot,
-          parseNoteSourceSnapshot,
-          ["title"],
-        )
-      : !("sourceSnapshot" in value))
+    hasExactKeys(value, ["kind", "source"]) &&
+    isNoteSource(value.source)
   );
 }
 
@@ -2069,6 +2075,13 @@ function isCanvasCardCommand(value: unknown): boolean {
       isNonEmptyString(value.pasteId) &&
       Number.isSafeInteger(value.expiresAt)
     );
+  if (value.command === "linkNativeNote")
+    return (
+      hasExactKeys(value, ["command", "nodeId", "text", "source"]) &&
+      isNonEmptyString(value.nodeId) &&
+      isNonEmptyString(value.text) &&
+      isNoteSource(value.source)
+    );
   if (value.command === "linkNote")
     return (
       hasExactKeys(value, ["command", "nodeId", "text", "source", "title"]) &&
@@ -2182,12 +2195,19 @@ function validateWhiteboardToParentMessageForChannel(
             payload.expected.length <= MAX_NOTE_EDIT_CHARS &&
             payload.markdown.length <= MAX_NOTE_EDIT_CHARS)
       );
+    case "openNativeNote":
+      return (
+        isPlainRecord(payload) &&
+        hasExactKeys(payload, ["nodeId", "source"]) &&
+        isNonEmptyString(payload.nodeId) &&
+        isNoteSource(payload.source)
+      );
     case "readNotePreview":
       return (
         isPlainRecord(payload) &&
         hasExactKeys(payload, ["requestId", "source"]) &&
         isNonEmptyString(payload.requestId) &&
-        isAttachmentSource(payload.source)
+        (isAttachmentSource(payload.source) || isNoteSource(payload.source))
       );
     case "readCanvasAsset":
       return (
@@ -2216,7 +2236,10 @@ function validateWhiteboardToParentMessageForChannel(
         return false;
       if (payload.action === "create-slides")
         return hasExactKeys(payload, ["action", "generation"]);
-      if (payload.action === "save-as-note")
+      if (
+        payload.action === "save-as-note" ||
+        payload.action === "save-as-native-note"
+      )
         return (
           hasExactKeys(payload, ["action", "generation", "nodeId"]) &&
           isNonEmptyString(payload.nodeId)
@@ -2560,6 +2583,12 @@ function validateParentToWhiteboardMessageForChannel(
         (payload.markdown === null ||
           (typeof payload.markdown === "string" &&
             payload.markdown.length <= MAX_NOTE_EDIT_CHARS))
+      );
+    case "nativeNoteChanged":
+      return (
+        isPlainRecord(payload) &&
+        hasExactKeys(payload, ["source"]) &&
+        isNoteSource(payload.source)
       );
     case "notePreviewResult":
       return (

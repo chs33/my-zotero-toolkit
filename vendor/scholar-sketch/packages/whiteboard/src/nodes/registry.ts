@@ -160,6 +160,7 @@ export const canvasNodeTypes = Object.fromEntries(
       ].includes(spec.kind);
       const compact =
         supportsCompact &&
+        !(model.kind === "note" && model.source) &&
         zoomedOut &&
         !props.selected &&
         !fullRender &&

@@ -28,6 +28,26 @@ active at startup. Both use the same Scholar Sketch preferences and data.
   local MCP connections. On Zotero 10 the MCP endpoint uses Zotero's local
   HTTP server. Access requires a grant.
 
+### Native Zotero notes on a whiteboard
+
+Drag a standalone or child note from the library onto a whiteboard, or choose
+**Add Zotero materials** and select the note. Double-click the card to edit the
+original in Zotero’s note editor. Press **Escape** or click elsewhere to return
+to the board. Zotero handles saving, rich formatting, embedded images, citations,
+and PDF annotations. Read-only notes open in view mode.
+
+The board stores a reference. Its text preview refreshes on Zotero item changes,
+including sync updates. Double-click to see the full formatting and images.
+Older cards keep a collapsible **Earlier canvas copy** for recovering edits made
+before live editing. After reviewing it, use **Discard earlier canvas copy** in
+the card properties to remove it. This leaves the Zotero note unchanged.
+
+Right-click a text-only card and choose **Convert to Zotero note**. The text is
+saved literally, including any Markdown syntax. The new note shares the board’s
+parent or collections. The card keeps its position, size, and connections.
+Undoing the conversion only restores the canvas card. The new note remains in
+Zotero. Cards with embedded files or references are excluded to avoid data loss.
+
 Markdown and whiteboard files are Zotero attachments. Anki sync continues to
 read tagged native notes and annotations.
 

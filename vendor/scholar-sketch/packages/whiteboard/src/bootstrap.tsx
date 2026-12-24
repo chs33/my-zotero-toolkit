@@ -13,6 +13,8 @@ import {
   createCanvasAssetClient,
 } from "./whiteboard/canvas-assets";
 import {
+  NOTE_CHANGED_EVENT,
+  noteSourceKey,
   NoteEditorContext,
   NotePreviewReaderContext,
   createNoteEditClient,
@@ -173,6 +175,13 @@ function handleParentMessage(data: ParentToWhiteboardMessage) {
       break;
     case "canvasAssetResult":
       canvasAssets.accept(data.payload.requestId, data.payload.result);
+      break;
+    case "nativeNoteChanged":
+      window.dispatchEvent(
+        new CustomEvent(NOTE_CHANGED_EVENT, {
+          detail: noteSourceKey(data.payload.source),
+        }),
+      );
       break;
     case "notePreviewResult":
       notePreviews.accept(data.payload.requestId, data.payload.markdown);
@@ -388,6 +397,12 @@ function boot() {
             }
             onOpenLink={(href) =>
               postToParent({ type: "openLink", payload: { href } })
+            }
+            onOpenNativeNote={(nodeId, source) =>
+              postToParent({
+                type: "openNativeNote",
+                payload: { nodeId, source },
+              })
             }
             onCardAction={(payload) =>
               postToParent({ type: "canvasCardAction", payload })

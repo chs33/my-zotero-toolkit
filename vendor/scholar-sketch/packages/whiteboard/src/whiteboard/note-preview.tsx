@@ -6,21 +6,27 @@ import {
   useMemo,
   useState,
 } from "react";
-import type { AttachmentSource } from "../model/academic";
+import {
+  noteSourceIdentity,
+  type AttachmentSource,
+  type NoteSource,
+} from "../model/academic";
 import type { NoteEditRequest, NoteEditResult } from "../model/protocol";
 
 /** Cards showing a note listen for this to reread it after an edit. */
 export const NOTE_CHANGED_EVENT = "zmd-board-note-changed";
 
+type PreviewSource = AttachmentSource | NoteSource;
 export type NotePreviewReader = (
-  source: AttachmentSource,
+  source: PreviewSource,
   afterSave?: Event,
 ) => Promise<string | null>;
 export const NotePreviewReaderContext = createContext<NotePreviewReader | null>(
   null,
 );
 
-export function noteSourceKey(source: AttachmentSource): string {
+export function noteSourceKey(source: PreviewSource): string {
+  if ("noteKey" in source) return noteSourceIdentity(source);
   return source.library.type === "group"
     ? `g${source.library.groupID}:${source.attachmentKey}`
     : `u:${source.attachmentKey}`;
@@ -28,7 +34,7 @@ export function noteSourceKey(source: AttachmentSource): string {
 
 /** Correlate host replies; concurrent reads of one note share a request. */
 export function createNotePreviewClient(
-  send: (requestId: string, source: AttachmentSource) => void,
+  send: (requestId: string, source: PreviewSource) => void,
 ) {
   let next = 0;
   const pending = new Map<string, (value: string | null) => void>();
@@ -88,12 +94,12 @@ export function isMarkdownCard(
 }
 
 /**
- * The current text of a referenced Markdown note. It is read when the card
+ * The current preview of a referenced note. It is read when the card
  * renders fully and again whenever the board window regains focus, so edits
  * made in a note tab show up when the user returns to the board.
  */
 export function useNotePreview(
-  source: AttachmentSource | undefined,
+  source: PreviewSource | undefined,
   enabled: boolean,
 ): string | null | undefined {
   const read = useContext(NotePreviewReaderContext);

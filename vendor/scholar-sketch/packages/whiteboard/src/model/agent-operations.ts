@@ -219,7 +219,7 @@ export function applyCanvasOperations(
       }
       case "updateNote": {
         const node = writable(op.id);
-        if (node.kind !== "note")
+        if (node.kind !== "note" || node.source)
           throw new CanvasOperationError("Expected a canvas note");
         checkContent(op.content, node.content);
         nodes.set(op.id, {

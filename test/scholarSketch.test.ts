@@ -11,6 +11,14 @@ async function waitForEditor(frame: string, selector: string) {
   assert.fail(`Missing ${selector} in ${frame}`);
 }
 
+async function until(check: () => unknown, message: string) {
+  for (let i = 0; i < 120; i++) {
+    if (check()) return;
+    await Zotero.Promise.delay(50);
+  }
+  assert.fail(message);
+}
+
 describe("Scholar Sketch in MyToolkit", function () {
   this.timeout(40000);
 
@@ -46,6 +54,312 @@ describe("Scholar Sketch in MyToolkit", function () {
         "bamboo-help-example-whiteboard",
       ),
     );
+  });
+
+  it("opens only one native editor and follows Zotero notifications without storing note bodies", async function () {
+    const win = Zotero.getMainWindow();
+    const { canvas } = (Zotero as any).ScholarSketch.api;
+    const parent = new Zotero.Item("book");
+    parent.setField("title", "Sample source");
+    await parent.saveTx();
+    const notes = [new Zotero.Item("note"), new Zotero.Item("note")];
+    const tabs = win.Zotero_Tabs;
+    const host = () =>
+      win.document.querySelector<any>(".zmd-native-note-editor");
+    let tab: string | undefined;
+    let boardID: number | undefined;
+    try {
+      for (const [index, note] of notes.entries()) {
+        if (index === 0) note.parentID = parent.id;
+        note.setNote(
+          '<div data-schema-version="9"><p><strong>Native sample ' +
+            index +
+            "</strong></p></div>",
+        );
+        await note.saveTx();
+      }
+      const bytes = Uint8Array.from(
+        win.atob(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+        ),
+        (c) => c.charCodeAt(0),
+      );
+      const image = await Zotero.Attachments.importEmbeddedImage({
+        parentItemID: notes[0].id,
+        blob: new win.Blob([bytes], { type: "image/png" }),
+      });
+      const pdf = new Zotero.Item("attachment");
+      pdf.parentID = parent.id;
+      pdf.attachmentLinkMode = Zotero.Attachments.LINK_MODE_LINKED_URL;
+      pdf.attachmentContentType = "application/pdf";
+      pdf.setField("url", "https://example.invalid/sample.pdf");
+      await pdf.saveTx();
+      const { html, citationItems } =
+        Zotero.EditorInstanceUtilities.serializeAnnotations(
+          [
+            {
+              attachmentItemID: pdf.id,
+              id: "ABCD5678",
+              type: "highlight",
+              text: "Excerpt",
+              color: "#ffd400",
+              pageLabel: "7",
+              position: { pageIndex: 6, rects: [[1, 2, 3, 4]] },
+            },
+          ],
+          true,
+        );
+      notes[0]
+        .setNote(`<div data-schema-version="9" data-citation-items="${encodeURIComponent(JSON.stringify(citationItems))}"><p><strong>Native sample 0</strong></p>
+        ${html}
+        <p><img data-attachment-key="${image.key}" width="32" height="32"></p></div>`);
+      await notes[0].saveTx();
+      const file = await canvas.fromItems(notes.map((n) => n.id));
+      assert.notInclude(JSON.stringify(file), "Native sample");
+      const board = await canvas.create({ canvas: file });
+      boardID = board.itemID;
+      assert.isTrue((await canvas.open(boardID)).opened);
+      await waitForEditor(".zmd-whiteboard-iframe", "[data-native-note]");
+      const frame = win.document.querySelector<HTMLIFrameElement>(
+        ".zmd-whiteboard-iframe",
+      )!;
+      tab = new URL(frame.src).searchParams.get("channel")!.split(":")[0];
+      const doc = frame.contentDocument!;
+      const cards = () =>
+        Array.from(doc.querySelectorAll<HTMLElement>("[data-native-note]"));
+      await until(
+        () =>
+          cards().length === 2 &&
+          cards()[0].textContent?.includes("Native sample 0"),
+        "preview missing",
+      );
+      const open = (i: number) =>
+        cards()[i].dispatchEvent(
+          new win.MouseEvent("dblclick", {
+            bubbles: true,
+            clientX: cards()[i].getBoundingClientRect().left + 30,
+            clientY: cards()[i].getBoundingClientRect().top + 30,
+          }),
+        );
+      open(0);
+      await until(
+        () => host()?.getCurrentInstance?.(),
+        "native editor missing",
+      );
+      await host().getCurrentInstance()._initPromise;
+      assert.equal(host().item.id, notes[0].id);
+      assert.equal(host().mode, "edit");
+      const rect = cards()[0]
+        .closest(".react-flow__node")!
+        .getBoundingClientRect();
+      assert.closeTo(
+        host().getBoundingClientRect().left,
+        frame.getBoundingClientRect().left + rect.left + 5,
+        2,
+      );
+      const card = cards()[0].closest<HTMLElement>(".react-flow__node")!;
+      const originalStyle = card.style.cssText;
+      card.style.transform += " translate(11px, 8px) scale(0.8)";
+      card.style.width = "320px";
+      await until(
+        () =>
+          Math.abs(
+            host().getBoundingClientRect().width -
+              card.getBoundingClientRect().width +
+              10,
+          ) < 2 &&
+          Math.abs(
+            host().getBoundingClientRect().left -
+              frame.getBoundingClientRect().left -
+              card.getBoundingClientRect().left -
+              5,
+          ) < 2,
+        "overlay did not follow the node",
+      );
+      card.style.cssText = originalStyle;
+      const editorDoc = host().querySelector("iframe").contentDocument;
+      const body = editorDoc.querySelector(".ProseMirror");
+      assert.exists(body?.querySelector("strong"));
+      body.focus();
+      editorDoc
+        .getSelection()
+        .collapse(body.querySelector("strong").firstChild, 0);
+      editorDoc.execCommand("insertText", false, "Written in Zotero editor");
+      // Let the native editor save without an explicit request from the board.
+      await until(
+        () =>
+          notes[0].getNote().includes("Written in Zotero editor") &&
+          cards()[0].textContent?.includes("Written in Zotero editor"),
+        "native save not reflected",
+      );
+      const richHTML = notes[0].getNote();
+      assert.include(richHTML, 'data-attachment-key="' + image.key + '"');
+      assert.include(richHTML, "data-citation=");
+      assert.include(richHTML, "data-citation-items=");
+      assert.include(richHTML, "data-annotation=");
+      assert.include(decodeURIComponent(richHTML), "ABCD5678");
+      assert.include(richHTML, "<strong>");
+      open(1);
+      await until(
+        () =>
+          host()?.item?.id === notes[1].id && host()?.getCurrentInstance?.(),
+        "second editor missing",
+      );
+      await host().getCurrentInstance()._initPromise;
+      assert.lengthOf(
+        win.document.querySelectorAll(".zmd-native-note-editor"),
+        1,
+      );
+      notes[1].setNote(
+        '<div data-schema-version="9"><p>Incoming edit</p></div>',
+      );
+      await notes[1].saveTx();
+      await until(
+        () =>
+          host()
+            .querySelector("iframe")
+            .contentDocument.querySelector(".ProseMirror")
+            ?.textContent.includes("Incoming edit") &&
+          cards()[1].textContent?.includes("Incoming edit"),
+        "live editor missed external change",
+      );
+      notes[0].setNote(
+        '<div data-schema-version="9"><p>External change</p></div>',
+      );
+      await notes[0].saveTx();
+      await until(
+        () => cards()[0].textContent?.includes("External change"),
+        "external save not reflected",
+      );
+      assert.notInclude(
+        JSON.stringify((await canvas.read(boardID)).canvas),
+        "External change",
+      );
+      const inner = host().querySelector("iframe").contentWindow;
+      const lastBody = inner.document.querySelector(".ProseMirror");
+      lastBody.focus();
+      inner.getSelection().collapse(lastBody.querySelector("p").firstChild, 0);
+      inner.document.execCommand("insertText", false, "Last edit ");
+      await Zotero.Promise.delay(30);
+      inner.document.dispatchEvent(
+        new inner.KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+      await until(() => !host(), "escape did not close editor");
+      await until(
+        () => notes[1].getNote().includes("Last edit Incoming edit"),
+        "closing lost the last edit",
+      );
+    } finally {
+      if (tab) await tabs.close(tab);
+      if (boardID) await Zotero.Items.get(boardID).eraseTx();
+      for (const note of notes) if (note.id) await note.eraseTx();
+      await parent.eraseTx();
+    }
+    assert.notExists(host());
+  });
+
+  it("converts text in place and keeps the legacy copy separate from the live note", async function () {
+    const win = Zotero.getMainWindow();
+    const { canvas } = (Zotero as any).ScholarSketch.api;
+    const original = new Zotero.Item("note");
+    original.setNote('<div data-schema-version="9"><p>From Zotero</p></div>');
+    await original.saveTx();
+    let tab: string | undefined;
+    let boardID: number | undefined;
+    let converted: Zotero.Item | undefined;
+    try {
+      const file = await canvas.fromItems([original.id]);
+      const legacy = file.nodes[0];
+      legacy.text = legacy.bamboo.node.content = "Old local draft";
+      const geometry = { x: 0, y: 245, width: 280, height: 130 };
+      file.nodes.push({
+        id: "sample-text",
+        type: "text",
+        text: "<tag> & second\nline",
+        ...geometry,
+      });
+      file.edges.push({
+        id: "connection",
+        fromNode: "sample-text",
+        toNode: file.nodes[0].id,
+      });
+      const board = await canvas.create({ canvas: file });
+      boardID = board.itemID;
+      await canvas.open(boardID);
+      await waitForEditor(".zmd-whiteboard-iframe", "[data-native-note]");
+      const frame = win.document.querySelector<HTMLIFrameElement>(
+        ".zmd-whiteboard-iframe",
+      )!;
+      tab = new URL(frame.src).searchParams.get("channel")!.split(":")[0];
+      const doc = frame.contentDocument!;
+      await until(
+        () =>
+          doc
+            .querySelector("[data-native-note]")
+            ?.textContent?.includes("From Zotero"),
+        "live preview unavailable",
+      );
+      assert.include(
+        doc.querySelector("[data-native-note] details")?.textContent ?? "",
+        "Old local draft",
+      );
+      const textCard = doc.querySelector<HTMLElement>(
+        '.react-flow__node[data-id="sample-text"]',
+      )!;
+      textCard.dispatchEvent(
+        new win.MouseEvent("contextmenu", {
+          bubbles: true,
+          clientX: 100,
+          clientY: 100,
+        }),
+      );
+      const convert = () =>
+        Array.from(
+          doc.querySelectorAll<HTMLButtonElement>(
+            ".zmd-board-context-menu button",
+          ),
+        ).find((b) => b.textContent?.includes("Zotero"));
+      await until(convert, "no conversion action");
+      convert()!.click();
+      await until(
+        () =>
+          textCard
+            .querySelector("[data-native-note]")
+            ?.textContent?.includes("<tag>"),
+        "conversion failed",
+      );
+      let saved = (await canvas.read(boardID)).canvas;
+      for (
+        let i = 0;
+        i < 50 &&
+        !saved.nodes.find((n: any) => n.id === "sample-text").bamboo.node
+          .source;
+        i++
+      ) {
+        await Zotero.Promise.delay(50);
+        saved = (await canvas.read(boardID)).canvas;
+      }
+      assert.include(JSON.stringify(saved), "Old local draft");
+      assert.notInclude(JSON.stringify(saved), "From Zotero");
+      assert.notInclude(original.getNote(), "Old local draft");
+      const linked = saved.nodes.find((n: any) => n.id === "sample-text");
+      assert.isEmpty(linked.text);
+      for (const [key, value] of Object.entries(geometry))
+        assert.equal(linked[key], value);
+      assert.equal(saved.edges[0].fromNode, linked.id);
+      assert.equal(saved.edges[0].toNode, file.nodes[0].id);
+      converted =
+        Zotero.Items.getByLibraryAndKey(
+          Zotero.Libraries.userLibraryID,
+          linked.bamboo.node.source.noteKey,
+        ) || undefined;
+      assert.include(converted?.getNote() ?? "", "&lt;tag&gt; &amp; second");
+    } finally {
+      if (tab) await win.Zotero_Tabs.close(tab);
+      if (boardID) await Zotero.Items.get(boardID).eraseTx();
+      if (converted) await converted.eraseTx();
+      await original.eraseTx();
+    }
   });
 
   it("saves and opens Markdown and JSON Canvas attachments in the test library", async function () {

@@ -16,7 +16,11 @@ import {
   LINK_CARD_SIZE,
   pastedWebUrl,
 } from "../model/link-card";
-import { cardNoteText, linkCardToNote } from "../model/card-note";
+import {
+  cardNoteText,
+  linkCardToNote,
+  linkNativeNote,
+} from "../model/card-note";
 import { canvasNodeInk, createInkNode, livePath } from "../model/ink";
 import {
   FramePresentation,
@@ -427,7 +431,8 @@ const DEFAULT_LABELS: WhiteboardLabels & FileLabelValues = {
   failureListFailed: "Zotero could not list annotations for this source.",
   openSource: "Open source",
   refreshSource: "Refresh source",
-  refreshNote: "Refresh from Zotero",
+  refreshNote: "Discard earlier canvas copy",
+  legacyNote: "Earlier canvas copy",
   viewAnnotations: "Add annotations",
   annotationBrowserTitle: "Annotations",
   searchAnnotations: "Search annotations",
@@ -452,9 +457,9 @@ const DEFAULT_LABELS: WhiteboardLabels & FileLabelValues = {
   annotationAllTypes: "All",
   annotationAllTags: "All tags",
   annotationNoText: "Open source to view this annotation",
-  noteOverwriteTitle: "Replace local Note?",
+  noteOverwriteTitle: "Discard the earlier canvas copy?",
   noteOverwriteBody:
-    "Zotero's current Note will replace local content. Local changes will be lost.",
+    "Any edits in this copy will be lost. The original Zotero note will stay unchanged.",
   confirm: "Replace",
   cancel: "Cancel",
   groupSelection: "Group selection",
@@ -651,6 +656,7 @@ export interface WhiteboardAppProps {
     attachmentID?: number;
     pdfPage?: number;
   }) => void;
+  onOpenNativeNote?: (nodeId: string, source: NoteSource) => void;
   onCardAction?: (action: CanvasCardAction) => void;
   getFileStore?: () => StoreCanvasFile | undefined;
   onOpenFile?: (payload: { nodeId: string; attachmentId?: string }) => void;
@@ -2573,7 +2579,8 @@ export function WhiteboardApp(props: WhiteboardAppProps): ReactElement {
       const node = nodesRef.current.find(
         (candidate) => candidate.id === nodeId,
       );
-      if (!node || node.data.model.kind !== "note") return false;
+      if (!node || node.data.model.kind !== "note" || node.data.model.source)
+        return false;
       const currentEditing = editingRef.current;
       if (options.editing) {
         if (
@@ -2720,6 +2727,7 @@ export function WhiteboardApp(props: WhiteboardAppProps): ReactElement {
       if (
         !editableRef.current ||
         note?.kind !== "note" ||
+        note.source ||
         !noteCapacityAllows(
           note,
           files.filter(consumesNoteAttachmentSlot).length,
@@ -3365,6 +3373,13 @@ export function WhiteboardApp(props: WhiteboardAppProps): ReactElement {
     const model = nodesRef.current.find((node) => node.id === nodeId)?.data
       .model;
     if (!model || hasOpaqueCanvasNode(model) || canvasNodeInk(model)) return;
+    if (model.kind === "note" && model.source) {
+      setMenu(null);
+      setDetailsTarget(null);
+      setEditingEdge(null);
+      propsRef.current.onOpenNativeNote?.(nodeId, model.source);
+      return;
+    }
     const transition = beginNodeEditing(nodesRef.current, nodeId);
     if (!transition) return;
     setMenu(null);
@@ -3875,7 +3890,7 @@ export function WhiteboardApp(props: WhiteboardAppProps): ReactElement {
       if (!template) return;
       updateNode(nodeId, (current) => {
         const model = current.data.model;
-        if (model.kind !== "note") return current;
+        if (model.kind !== "note" || model.source) return current;
         const nextModel = applyNoteTemplate(model, template);
         return {
           ...updateFlowNodeModel(current, () => nextModel),
@@ -4675,19 +4690,26 @@ export function WhiteboardApp(props: WhiteboardAppProps): ReactElement {
           ? { status: "placed", nodeIds }
           : { status: "failed", code: "SELECTION_CHANGED" };
       }
-      if (input.command === "linkNote") {
-        const target = nodesRef.current.find(
+      if (input.command === "linkNote" || input.command === "linkNativeNote") {
+        // Drag and resize update React Flow before the persisted model.
+        const target = workingSnapshot().nodes.find(
           (node) => node.id === input.nodeId,
         );
         if (
           !target ||
+          hasOpaqueCanvasNode(target) ||
           editingRef.current?.nodeId === input.nodeId ||
-          cardNoteText(target.data.model) !== input.text
+          cardNoteText(target, input.command === "linkNativeNote") !==
+            input.text
         )
           return { status: "failed", code: "SELECTION_CHANGED" };
         const [linked] = canvasDocumentToFlow({
           version: 2,
-          nodes: [linkCardToNote(target.data.model, input.source, input.title)],
+          nodes: [
+            input.command === "linkNativeNote"
+              ? linkNativeNote(target, input.source)
+              : linkCardToNote(target, input.source, input.title),
+          ],
           connections: [],
         }).nodes;
         pushHistory();
@@ -4881,7 +4903,8 @@ export function WhiteboardApp(props: WhiteboardAppProps): ReactElement {
           notePickRequestsRef.current.delete(requestId);
           if (noteId !== nodeId) return;
           const node = nodesRef.current.find((node) => node.id === noteId);
-          if (node?.data.model.kind !== "note") return;
+          if (node?.data.model.kind !== "note" || node.data.model.source)
+            return;
           const references: NoteReference[] = [];
           for (const { acquisition } of successes) {
             if (acquisition.kind === "literature")
@@ -6496,21 +6519,42 @@ export function WhiteboardApp(props: WhiteboardAppProps): ReactElement {
                 ) : null}
                 {editable &&
                 props.onCardAction &&
+                !hasOpaqueCanvasNode(menuNode.data.model) &&
                 cardNoteText(menuNode.data.model) ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMenu(null);
-                      propsRef.current.onCardAction?.({
-                        action: "save-as-note",
-                        generation: sourceGenerationRef.current,
-                        nodeId: menuNode.id,
-                      });
-                    }}
-                  >
-                    <IconSave />
-                    <span>{labels.saveAsNote ?? "Save as Markdown note"}</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenu(null);
+                        propsRef.current.onCardAction?.({
+                          action: "save-as-native-note",
+                          generation: sourceGenerationRef.current,
+                          nodeId: menuNode.id,
+                        });
+                      }}
+                    >
+                      <IconSave />
+                      <span>
+                        {labels.saveAsNativeNote ?? "Convert to Zotero note"}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenu(null);
+                        propsRef.current.onCardAction?.({
+                          action: "save-as-note",
+                          generation: sourceGenerationRef.current,
+                          nodeId: menuNode.id,
+                        });
+                      }}
+                    >
+                      <IconSave />
+                      <span>
+                        {labels.saveAsNote ?? "Save as Markdown note"}
+                      </span>
+                    </button>
+                  </>
                 ) : null}
                 {hasOpenTarget(menuNode) && (
                   <button

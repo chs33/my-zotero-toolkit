@@ -1,4 +1,9 @@
-import type { AttachmentSource, CanvasNode } from "./academic";
+import type {
+  AttachmentSource,
+  CanvasNode,
+  NoteSource,
+  NoteNode,
+} from "./academic";
 import { canvasMarkdownAssets } from "./asset-references";
 import { canvasNodeLinkUrl } from "./link-card";
 
@@ -13,7 +18,10 @@ const MAX_TITLE_LENGTH = 80;
  * cards whose text shows whiteboard images (`assets/f-…`): those files live
  * in the board package, and the new note could not find them.
  */
-export function cardNoteText(node: CanvasNode): string | undefined {
+export function cardNoteText(
+  node: CanvasNode,
+  native = false,
+): string | undefined {
   if (
     node.kind === "note" &&
     (node.attachments?.length || node.references?.length || node.source)
@@ -26,7 +34,7 @@ export function cardNoteText(node: CanvasNode): string | undefined {
         ? node.data.title
         : undefined;
   if (!text?.trim() || canvasMarkdownAssets(text).length) return undefined;
-  return text.trim();
+  return native ? text : text.trim();
 }
 
 /** First heading, else the first line, without Markdown markers. */
@@ -67,4 +75,28 @@ export function linkCardToNote(
       availability: "available",
     },
   } as CanvasNode;
+}
+
+/** Keep identity and geometry, so every existing edge still resolves. */
+export function linkNativeNote(node: CanvasNode, source: NoteSource): NoteNode {
+  if (node.kind === "note") return { ...node, source, content: "" };
+  if (node.kind !== "text") throw new Error("Expected a text card");
+  const { data: _text, ...base } = node;
+  return { ...base, kind: "note", source, content: "" };
+}
+
+/** Treat canvas text as literal text, never arbitrary note HTML. */
+export function nativeNoteHTML(text: string) {
+  const escaped = text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+  return (
+    '<div data-schema-version="9">' +
+    escaped
+      .split(/\r\n?|\n/)
+      .map((line) => "<p>" + (line || "<br>") + "</p>")
+      .join("") +
+    "</div>"
+  );
 }

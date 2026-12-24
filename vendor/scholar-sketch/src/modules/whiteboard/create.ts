@@ -351,10 +351,6 @@ export function buildCollectionCanvas(
       document.nodes.push({
         ...noteNode,
         source: acquisition.source,
-        ...(acquisition.sourceSnapshot
-          ? { sourceSnapshot: acquisition.sourceSnapshot }
-          : {}),
-        content: acquisition.content,
       });
       document.connections.push({
         id: `${itemId}-e-note`,

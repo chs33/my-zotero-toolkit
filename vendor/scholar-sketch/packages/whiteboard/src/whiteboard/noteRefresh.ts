@@ -81,13 +81,9 @@ export function applyConfirmedNoteRefresh(
   }
 
   const { sourceSnapshot: _previousSourceSnapshot, ...withoutTitle } = model;
-  const refreshed = acquisition.sourceSnapshot
-    ? {
-        ...withoutTitle,
-        content: acquisition.content,
-        sourceSnapshot: acquisition.sourceSnapshot,
-      }
-    : { ...withoutTitle, content: acquisition.content };
+  // Old boards can hold an independently edited copy. Only the confirmed
+  // legacy action discards it. Preview reads never mutate the document.
+  const refreshed = { ...withoutTitle, content: "" };
   const nodes = document.nodes.slice();
   nodes[index] = refreshed;
   return { ...document, nodes };

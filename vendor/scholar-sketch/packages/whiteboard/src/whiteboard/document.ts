@@ -547,7 +547,7 @@ export function updateCanvasNodeText(
 ): CanvasNode {
   switch (model.kind) {
     case "note":
-      return { ...model, content: text };
+      return model.source ? model : { ...model, content: text };
     case "frame":
       return { ...model, title: text };
     case "literature":

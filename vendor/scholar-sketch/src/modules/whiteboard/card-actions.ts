@@ -2,6 +2,7 @@ import type { CanvasCardAction } from "../../../packages/whiteboard/src/model/qu
 import type { ZoteroLibraryRef } from "../../../packages/whiteboard/src/model/academic";
 import {
   cardNoteText,
+  nativeNoteHTML,
   noteTitleFromText,
 } from "../../../packages/whiteboard/src/model/card-note";
 import { getString } from "../../utils/locale";
@@ -38,7 +39,7 @@ export async function handleCanvasCardAction(
       !canvas.isEditable()
     )
       return;
-    if (action.action === "save-as-note") {
+    if (action.action !== "ask") {
       await saveCardAsNote(
         session,
         canvas,
@@ -121,14 +122,14 @@ function libraryRef(libraryID: number): ZoteroLibraryRef | undefined {
 }
 
 /**
- * Writes a note or text card to a new Markdown attachment beside the
- * whiteboard (same parent item, or the whiteboard's first collection), then
+ * Writes a text-only card to a new native note or Markdown attachment beside the
+ * whiteboard, then
  * turns the card into a preview card for that note.
  */
 async function saveCardAsNote(
   session: WhiteboardSession,
   canvas: Zotero.Item,
-  action: Extract<CanvasCardAction, { action: "save-as-note" }>,
+  action: Extract<CanvasCardAction, { nodeId: string }>,
   snapshot: { nodes: unknown[] },
   current: () => boolean,
   notify: (message: string) => void,
@@ -136,45 +137,93 @@ async function saveCardAsNote(
   const node = (snapshot.nodes as Parameters<typeof cardNoteText>[0][]).find(
     (candidate) => candidate.id === action.nodeId,
   );
-  const text = node && cardNoteText(node);
+  const native = action.action === "save-as-native-note";
+  const text = node && cardNoteText(node, native);
   const library = libraryRef(canvas.libraryID);
   if (!text || !library) return;
-  const title = noteTitleFromText(
-    text,
-    canvas.getField("title") || getString("whiteboard-save-as-note"),
-  );
   await whiteboardRegistry.withItemLock(session.itemID, async () => {
     if (!current() || !session.editor) return;
     const parent = canvas.parentItem;
-    const note = await createMarkdownAttachment(parent ?? null, {
-      open: false,
-      silent: true,
-      libraryID: canvas.libraryID,
-      collectionID: parent ? undefined : (canvas.getCollections()[0] ?? null),
-      initialContent: `${text}\n`,
-      title,
-      win: session.win as _ZoteroTypes.MainWindow,
-      shouldContinue: current,
-    });
-    if (!note) return;
-    const result = current()
-      ? await session.editor.requestCardCommand(action.generation, {
+    let result;
+    if (native) {
+      // Recheck after waiting on the board lock. The iframe rechecks once
+      // more after saveTx, before replacing the card in one undo step.
+      const latest = await session.editor.requestSnapshot();
+      const target = latest.snapshot.nodes.find((n) => n.id === action.nodeId);
+      if (
+        !current() ||
+        latest.selectionState?.generation !== action.generation ||
+        !target ||
+        cardNoteText(target, true) !== text ||
+        !canvas.isEditable() ||
+        canvas.deleted ||
+        (parent && (!parent.isRegularItem() || parent.deleted))
+      )
+        return;
+      const note = new Zotero.Item("note");
+      note.libraryID = canvas.libraryID;
+      if (parent) note.parentID = parent.id;
+      else note.setCollections(canvas.getCollections());
+      note.setNote(nativeNoteHTML(text));
+      await note.saveTx();
+      // Never erase a saved note on a stale reply: it may already be synced.
+      if (current())
+        result = await session.editor.requestCardCommand(action.generation, {
+          command: "linkNativeNote",
+          nodeId: action.nodeId,
+          text,
+          source: {
+            library,
+            noteKey: note.key,
+            ...(parent ? { itemKey: parent.key } : {}),
+          },
+        });
+    } else {
+      const title = noteTitleFromText(
+        text,
+        canvas.getField("title") || getString("whiteboard-save-as-note"),
+      );
+      const note = await createMarkdownAttachment(parent ?? null, {
+        open: false,
+        silent: true,
+        libraryID: canvas.libraryID,
+        collectionID: parent ? undefined : (canvas.getCollections()[0] ?? null),
+        initialContent: `${text}\n`,
+        title,
+        win: session.win as _ZoteroTypes.MainWindow,
+        shouldContinue: current,
+      });
+      if (!note) return;
+      if (current())
+        result = await session.editor.requestCardCommand(action.generation, {
           command: "linkNote",
           nodeId: action.nodeId,
           text,
           source: { library, attachmentKey: note.key },
           title,
-        })
-      : undefined;
+        });
+    }
     if (result?.status !== "placed") {
-      notify(getString("whiteboard-save-as-note-stale"));
+      notify(
+        getString(
+          native
+            ? "whiteboard-save-native-stale"
+            : "whiteboard-save-as-note-stale",
+        ),
+      );
       return;
     }
     try {
       await session.saveCoordinator?.request({ force: true });
     } catch (error) {
       ztoolkit.log("Canvas save after linking a note failed", error);
+      notify(getString("whiteboard-save-failed-short"));
+      return;
     }
-    notify(getString("whiteboard-save-as-note-done"));
+    notify(
+      getString(
+        native ? "whiteboard-save-native-done" : "whiteboard-save-as-note-done",
+      ),
+    );
   });
 }

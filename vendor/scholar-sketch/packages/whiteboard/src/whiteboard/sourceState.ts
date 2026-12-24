@@ -183,12 +183,6 @@ export function applyResolvedAcquisitionToCanvasNode(
       snapshot: mergeQuoteSnapshot(node.snapshot, acquisition.snapshot),
     };
   }
-  if (node.kind === "note" && acquisition.kind === "note") {
-    const { sourceSnapshot: _previousSourceSnapshot, ...withoutTitle } = node;
-    return acquisition.sourceSnapshot
-      ? { ...withoutTitle, sourceSnapshot: acquisition.sourceSnapshot }
-      : withoutTitle;
-  }
   if (
     (node.kind === "pdf" || node.kind === "attachment") &&
     acquisition.kind === "attachment"

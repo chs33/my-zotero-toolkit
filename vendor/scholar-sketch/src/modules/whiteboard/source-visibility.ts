@@ -26,6 +26,7 @@ export function bindWhiteboardSourceVisibility(session: WhiteboardSession) {
       inactiveTab;
     if (paused === next) return;
     paused = next;
+    if (next) session.editor?.closeNativeNote();
     session.sourceScheduler?.setPaused(next);
   };
 

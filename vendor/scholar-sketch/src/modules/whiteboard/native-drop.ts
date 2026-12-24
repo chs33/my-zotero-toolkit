@@ -181,7 +181,8 @@ export function resolveNativeAcademicDrop(
         sources.push({ library, attachmentKey: item.key });
         continue;
       }
-      if (isRegular) sources.push({ library, itemKey: item.key });
+      if (isRegular || item.isNote?.())
+        sources.push({ library, itemKey: item.key });
       else return { status: "rejected", code: "drop-unsupported" };
     }
   } catch (error) {

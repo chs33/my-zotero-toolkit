@@ -688,7 +688,7 @@ function PropertiesPanelView(
                 </dl>
               </section>
             ) : null}
-            {model.kind === "note" && props.noteTemplates ? (
+            {model.kind === "note" && !model.source && props.noteTemplates ? (
               <NoteTemplateControls
                 labels={labels}
                 note={model}
@@ -711,7 +711,7 @@ function PropertiesPanelView(
               />
             ) : null}
             <div className="zmd-board-properties-advanced-actions">
-              {model.kind === "note" && model.source ? (
+              {model.kind === "note" && model.source && model.content ? (
                 <button
                   type="button"
                   onClick={() => props.onRefreshSource(node)}

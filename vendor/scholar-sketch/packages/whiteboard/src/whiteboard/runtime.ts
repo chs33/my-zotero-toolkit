@@ -300,10 +300,6 @@ export function resolveAcademicPlaceholder(
           ? {
               ...createAcademicNode("note", placeholder.position, nodeId),
               source: acquisition.source,
-              ...(acquisition.sourceSnapshot
-                ? { sourceSnapshot: acquisition.sourceSnapshot }
-                : {}),
-              content: acquisition.content,
             }
           : (() => {
               const basic = createBasicNode(

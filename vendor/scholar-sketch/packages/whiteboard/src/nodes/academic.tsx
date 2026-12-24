@@ -1,3 +1,4 @@
+import { useNotePreview } from "../whiteboard/note-preview";
 import { AnnotationTypeIcon } from "../chrome/AnnotationTypeIcon";
 import { IconOpen, IconZotero } from "../whiteboard/icons";
 import { IconFile } from "../whiteboard/icons";
@@ -21,6 +22,7 @@ import {
 import { isPdfDocumentLink } from "../../../../src/modules/markdown/document-link-shared";
 import type { NodeProps } from "@xyflow/react";
 import {
+  noteSourceIdentity,
   getNoteType,
   getNoteTitle,
   type NoteAttachment,
@@ -348,7 +350,9 @@ function NoteAttachmentButton({ attachment }: { attachment: NoteAttachment }) {
 function AcademicTextNode({ data, selected }: NodeProps<CanvasFlowNode>) {
   const labels = useWhiteboardLabels();
   const model = data.model;
-  const content = model.kind === "note" ? model.content : "";
+  const native = model.kind === "note" ? model.source : undefined;
+  const preview = useNotePreview(native, Boolean(native));
+  const content = model.kind === "note" && !native ? model.content : "";
   const html = useMemo(
     () => renderMarkdownCore(content, `card-${model.id}`),
     [content, model.id],
@@ -436,7 +440,7 @@ function AcademicTextNode({ data, selected }: NodeProps<CanvasFlowNode>) {
     <CardShell
       kind="note"
       noteType={getNoteType(model)}
-      kindLabel={noteTypeLabel(labels, getNoteType(model))}
+      kindLabel={native ? "Zotero" : noteTypeLabel(labels, getNoteType(model))}
       badge={getNoteTitle(model)}
       actions={
         sources.length ? <NoteSourceAction sources={sources} /> : undefined
@@ -504,7 +508,32 @@ function AcademicTextNode({ data, selected }: NodeProps<CanvasFlowNode>) {
         ) : undefined
       }
     >
-      {model.content === "" ? (
+      {native ? (
+        <div
+          className="zmd-board-card-content nowheel"
+          data-native-note={noteSourceIdentity(native)}
+          style={{
+            ...nodeTextStyle(model.style ?? {}),
+            whiteSpace: "pre-wrap",
+            overflow: "auto",
+          }}
+        >
+          {model.content && (
+            <details
+              className="nodrag nopan"
+              onDoubleClick={(event) => event.stopPropagation()}
+            >
+              <summary>{labels.legacyNote}</summary>
+              <div style={{ userSelect: "text" }}>{model.content}</div>
+            </details>
+          )}
+          {preview === undefined
+            ? "…"
+            : preview === null
+              ? labels.sourceMissing
+              : preview || labels.emptyNote}
+        </div>
+      ) : model.content === "" ? (
         <p className="zmd-board-card-content is-placeholder">
           {noteTypePrompt(labels, getNoteType(model))}
         </p>

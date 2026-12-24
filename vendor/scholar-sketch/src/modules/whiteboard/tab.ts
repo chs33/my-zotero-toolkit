@@ -883,6 +883,8 @@ function mountWhiteboardUI(
       slidesAdd: getString("slides-add"),
       slidesFromCanvas: getString("slides-from-canvas"),
       askCards: getString("whiteboard-ask-cards"),
+      legacyNote: getString("whiteboard-legacy-note"),
+      saveAsNativeNote: getString("whiteboard-save-native-note"),
       saveAsNote: getString("whiteboard-save-as-note"),
       minimap: getString("whiteboard-minimap"),
       pen: getString("whiteboard-pen"),

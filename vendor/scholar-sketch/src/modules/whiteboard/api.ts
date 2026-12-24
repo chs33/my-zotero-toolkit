@@ -427,13 +427,8 @@ export const canvasApi = {
             return createAcademicNode("quote", position, nodeID, acquired);
           case "note":
             return {
-              ...createAcademicNode("note", position, nodeID, {
-                content: acquired.content,
-              }),
+              ...createAcademicNode("note", position, nodeID),
               source: acquired.source,
-              ...(acquired.sourceSnapshot
-                ? { sourceSnapshot: acquired.sourceSnapshot }
-                : {}),
             };
           case "attachment":
             return {

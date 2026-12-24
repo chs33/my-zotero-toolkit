@@ -21,7 +21,11 @@ export type CanvasPlacementResult =
 export type CanvasCardAction =
   | { action: "create-slides"; generation: number }
   | { action: "ask"; nodeIds: string[]; generation: number }
-  | { action: "save-as-note"; nodeId: string; generation: number };
+  | {
+      action: "save-as-note" | "save-as-native-note";
+      nodeId: string;
+      generation: number;
+    };
 
 export interface CanvasQuestion {
   id: string;

@@ -415,16 +415,12 @@ export function tutorialCanvasDocument(
           { x: 1040, y: 650 },
           "tutorial-sample-note",
           {
-            content: sample.note.content,
             style: sampleStyle,
             width: 440,
             height: 200,
           },
         ),
         source: copySource(sample.note.source),
-        ...(sample.note.sourceSnapshot
-          ? { sourceSnapshot: { ...sample.note.sourceSnapshot } }
-          : {}),
       };
       nodes.push(note);
       if (quotes[0]) {

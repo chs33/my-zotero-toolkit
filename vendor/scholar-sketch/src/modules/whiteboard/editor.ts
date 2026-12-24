@@ -1,3 +1,4 @@
+import { createNativeNoteHost } from "./native-note";
 import type { CanvasAgentPresence } from "../../../packages/whiteboard/src/model/agent-view";
 import type {
   CanvasCardAction,
@@ -77,6 +78,7 @@ export interface WhiteboardHandle {
   setTheme: (theme: WhiteboardTheme) => void;
   setSidebarFocus: (focused: boolean) => void;
   setTemplates: (templates: NoteTemplate[]) => void;
+  closeNativeNote: () => void;
   loadSnapshot: (snapshot: CanvasDocument) => void;
   requestSnapshot: () => Promise<WhiteboardSnapshot>;
   requestCardCommand: (
@@ -528,6 +530,7 @@ export function createWhiteboardEditor(
 
   const wrap = documentRef.createElement("div");
   wrap.className = "zmd-whiteboard-wrap";
+  Object.assign(wrap.style, { position: "relative", overflow: "hidden" });
 
   const iframe = documentRef.createElement("iframe") as HTMLIFrameElement;
   iframe.className = "zmd-whiteboard-iframe";
@@ -579,6 +582,21 @@ export function createWhiteboardEditor(
     return true;
   };
 
+  const nativeNotes = createNativeNoteHost(
+    iframe,
+    options.editable !== false,
+    (source) =>
+      post({
+        source: WHITEBOARD_MESSAGE_SOURCE,
+        type: "nativeNoteChanged",
+        payload: { source },
+      }),
+    () =>
+      options.onError?.(
+        options.labels?.noteEditUnavailable ?? "This note is unavailable.",
+      ),
+  );
+
   const sendOrQueue = (message: PendingCommand) => {
     if (destroyed) return;
     if (!iframeReady) {
@@ -613,6 +631,7 @@ export function createWhiteboardEditor(
 
     switch (data.type) {
       case "ready": {
+        nativeNotes.reset();
         epoch++;
         // The ready handshake identifies the loaded whiteboard document;
         // the iframe can initially expose a complete about:blank document.
@@ -737,17 +756,23 @@ export function createWhiteboardEditor(
         else reply({ status: "unavailable", markdown: null });
         break;
       }
+      case "openNativeNote":
+        nativeNotes.open(data.payload.nodeId, data.payload.source);
+        break;
       case "readNotePreview": {
         const { requestId, source } = data.payload;
+        const requestedEpoch = epoch;
         const reply = (markdown: string | null) => {
-          if (!destroyed)
+          if (!destroyed && requestedEpoch === epoch)
             post({
               source: WHITEBOARD_MESSAGE_SOURCE,
               type: "notePreviewResult",
               payload: { requestId, markdown },
             });
         };
-        if (options.onReadNotePreview)
+        if ("noteKey" in source)
+          void nativeNotes.preview(source).then(reply, () => reply(null));
+        else if (options.onReadNotePreview)
           void options.onReadNotePreview(source).then(reply, () => reply(null));
         else reply(null);
         break;
@@ -1047,6 +1072,7 @@ export function createWhiteboardEditor(
     destroy() {
       if (destroyed) return;
       destroyed = true;
+      nativeNotes.destroy();
       releaseFileImports();
       ownerWin?.removeEventListener("message", onMessage);
       detachDropListeners();
@@ -1102,7 +1128,9 @@ export function createWhiteboardEditor(
         payload: { templates },
       });
     },
+    closeNativeNote: nativeNotes.close,
     loadSnapshot(snapshot) {
+      nativeNotes.close();
       pendingSnapshot = snapshot;
       sendOrQueue({
         source: WHITEBOARD_MESSAGE_SOURCE,
