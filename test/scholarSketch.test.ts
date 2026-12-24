@@ -5,7 +5,7 @@ async function waitForEditor(frame: string, selector: string) {
   const doc = Zotero.getMainWindow().document;
   for (let i = 0; i < 100; i++) {
     const iframe = doc.querySelector<HTMLIFrameElement>(frame);
-    if (iframe?.contentDocument?.querySelector(selector)) return;
+    if (iframe?.contentDocument?.querySelector(selector)) return iframe;
     await Zotero.Promise.delay(100);
   }
   assert.fail(`Missing ${selector} in ${frame}`);
@@ -17,6 +17,30 @@ async function until(check: () => unknown, message: string) {
     await Zotero.Promise.delay(50);
   }
   assert.fail(message);
+}
+
+async function checkNoteScrollbar(preview: Element) {
+  const body = preview.closest<HTMLElement>(".zmd-board-card-body")!;
+  const scroller = (
+    preview.scrollHeight > preview.clientHeight ? preview : body
+  ) as HTMLElement;
+  assert.isAbove(scroller.scrollHeight, scroller.clientHeight);
+  const width = scroller.clientWidth;
+  const color = () =>
+    scroller.ownerDocument.defaultView!.getComputedStyle(scroller)
+      .scrollbarColor;
+  const idle = color();
+  assert.match(
+    idle,
+    /^(?:transparent|rgba\(0, 0, 0, 0\)) (?:transparent|rgba\(0, 0, 0, 0\))$/,
+  );
+  scroller.scrollTop = 50;
+  await until(() => color() !== idle, "scroll thumb did not appear");
+  assert.match(color(), /(transparent|rgba\(0, 0, 0, 0\))$/);
+  assert.equal(scroller.clientWidth, width);
+  await until(() => color() === idle, "scroll thumb stayed visible");
+  assert.equal(scroller.scrollTop, 50);
+  assert.equal(scroller.clientWidth, width);
 }
 
 describe("Scholar Sketch in MyToolkit", function () {
@@ -355,6 +379,7 @@ describe("Scholar Sketch in MyToolkit", function () {
       assert.isBelow(preview.querySelector("em")!.textContent!.length, 8000);
       assert.include(preview.textContent ?? "", "…");
       assert.include(original.getNote(), "End");
+      await checkNoteScrollbar(preview);
       const textCard = doc.querySelector<HTMLElement>(
         '.react-flow__node[data-id="sample-text"]',
       )!;
@@ -419,7 +444,8 @@ describe("Scholar Sketch in MyToolkit", function () {
     const created: number[] = [];
     try {
       const note = await markdown.create({
-        initialContent: "# Integration test\n\n**Hello**",
+        initialContent:
+          "# Integration test\n\n**Hello**" + "\n\nLine".repeat(60),
       });
       created.push(note.itemID);
       const { content } = await markdown.read(note.itemID);
@@ -430,7 +456,9 @@ describe("Scholar Sketch in MyToolkit", function () {
       } finally {
         await markdown.closeTab(tabID);
       }
-      const board = await canvas.create();
+      const file = await canvas.fromItems([note.itemID]);
+      file.nodes[0].height = 240;
+      const board = await canvas.create({ canvas: file });
       created.push(board.itemID);
       const saved = await canvas.read(board.itemID);
       assert.isArray(saved.canvas.nodes);
@@ -441,7 +469,14 @@ describe("Scholar Sketch in MyToolkit", function () {
       assert.notEqual(tabs.selectedID, previous);
       const boardTab = tabs.selectedID;
       try {
-        await waitForEditor(".zmd-whiteboard-iframe", ".react-flow");
+        // A sidebar can retain another board after its tab closes.
+        const frame = await waitForEditor(
+          `.zmd-whiteboard-iframe[src*="channel=${boardTab}"]`,
+          ".zmd-board-note-preview",
+        );
+        await checkNoteScrollbar(
+          frame.contentDocument!.querySelector(".zmd-board-note-preview")!,
+        );
       } finally {
         await tabs.close(boardTab);
       }

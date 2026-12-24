@@ -1627,6 +1627,26 @@
   scrollbar-width: thin;
 }
 
+/* Keep the native hit area and text layout stable, including during a fade. */
+.has-note-scroll,
+.has-note-scroll :is(.zmd-board-card-markdown, pre, table, .katex-display, textarea) {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  transition: scrollbar-color var(--note-scroll-fade, 260ms) ease-out;
+}
+
+.has-note-scroll[data-scrolling],
+.has-note-scroll [data-scrolling] {
+  scrollbar-color: color-mix(in srgb, currentColor 40%, transparent) transparent;
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .has-note-scroll {
+    --note-scroll-fade: 0s;
+  }
+}
+
 .zmd-board-card-body > * {
   flex-shrink: 0;
   min-width: 0;

@@ -110,11 +110,30 @@ export function nodeContentAlignmentStyle(
   };
 }
 
+// Capture scrolls from either the body or a nested Markdown preview. A
+// single wheel tick can start and end before the next paint in Gecko.
+const hideTimers = new WeakMap<HTMLElement, number>();
+
+function showScrollbar(event: React.UIEvent<HTMLDivElement>) {
+  const scroller = event.target as HTMLElement;
+  const timer = hideTimers.get(scroller);
+  if (timer !== undefined) window.clearTimeout(timer);
+  else scroller.setAttribute("data-scrolling", "");
+  hideTimers.set(
+    scroller,
+    window.setTimeout(() => {
+      scroller.removeAttribute("data-scrolling");
+      hideTimers.delete(scroller);
+    }, 450),
+  );
+}
+
 export function CardShell(props: {
   kind: CanvasNodeKind;
   kindLabel: string;
   kindIcon?: ReactNode;
   showKindLabel?: boolean;
+  autoHideScrollbar?: boolean;
   badge?: string;
   noteType?: NoteType;
   selected?: boolean;
@@ -124,6 +143,7 @@ export function CardShell(props: {
   actions?: ReactNode;
 }) {
   const nodeStyle = props.nodeStyle ?? {};
+  const autoHideScrollbar = props.autoHideScrollbar ?? props.kind === "note";
   const light =
     props.noteType && props.noteType !== "note"
       ? canvasNodeUiSurfaceDefaults("note", "light", props.noteType)
@@ -211,7 +231,8 @@ export function CardShell(props: {
         {props.actions}
       </header>
       <div
-        className="zmd-board-card-body nowheel"
+        className={`zmd-board-card-body nowheel${autoHideScrollbar ? " has-note-scroll" : ""}`}
+        onScrollCapture={autoHideScrollbar ? showScrollbar : undefined}
         style={nodeContentAlignmentStyle(nodeStyle)}
       >
         {props.children}

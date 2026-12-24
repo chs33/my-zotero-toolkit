@@ -222,12 +222,15 @@ export function AttachmentNode({ data, selected }: NodeProps<CanvasFlowNode>) {
       : undefined,
   ].filter(Boolean);
   const kindLabel = attachmentKindLabel(kind, label);
+  const activeNote =
+    typeof noteMarkdown === "string" || editingNote ? noteSource : undefined;
   const metadata = details.length
     ? `${label("fileDetails", "Details")}: ${details.join(" · ")}`
     : model.data.subtitle;
   return (
     <CardShell
       kind="attachment"
+      autoHideScrollbar={!!activeNote}
       kindLabel={kindLabel}
       kindIcon={<IconFile />}
       showKindLabel={false}
@@ -265,11 +268,11 @@ export function AttachmentNode({ data, selected }: NodeProps<CanvasFlowNode>) {
           {label("fileUnavailable", labels.attachmentNotDownloaded)}
         </p>
       ) : null}
-      {noteSource && (typeof noteMarkdown === "string" || editingNote) ? (
+      {activeNote ? (
         <NoteCardEditor
-          key={noteSourceKey(noteSource)}
+          key={noteSourceKey(activeNote)}
           cardId={model.id}
-          source={noteSource}
+          source={activeNote}
           preview={
             typeof noteMarkdown === "string" ? (
               <MarkdownCardBody
