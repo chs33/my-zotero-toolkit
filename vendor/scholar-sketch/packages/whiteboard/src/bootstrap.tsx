@@ -176,6 +176,9 @@ function handleParentMessage(data: ParentToWhiteboardMessage) {
     case "canvasAssetResult":
       canvasAssets.accept(data.payload.requestId, data.payload.result);
       break;
+    case "textPanelUpdate":
+      runtime?.updateTextPanel(data.payload);
+      break;
     case "notePreviewChanged":
       window.dispatchEvent(
         new CustomEvent(NOTE_CHANGED_EVENT, {
@@ -397,6 +400,9 @@ function boot() {
             }
             onOpenLink={(href) =>
               postToParent({ type: "openLink", payload: { href } })
+            }
+            onCloseTextPanel={(sessionId) =>
+              postToParent({ type: "closeTextPanel", payload: { sessionId } })
             }
             onOpenNotePanel={(nodeId, source) =>
               postToParent({

@@ -119,6 +119,7 @@ export function createMarkdownSidebar(
   return {
     render: controller.render.bind(controller),
     openCard: controller.openCard.bind(controller),
+    openCanvasText: controller.openCanvasText.bind(controller),
     closeItemSession: controller.closeItemSession.bind(controller),
     setActive: controller.setActive.bind(controller),
     destroy: () => {
@@ -189,6 +190,32 @@ class SidebarController {
       this.reader?.returnToList();
     }
     return true;
+  }
+
+  /** Canvas text has no file or Zotero item. Reuse the live editor and its
+   * formatting buttons, leaving persistence and history with the board. */
+  openCanvasText(
+    body: HTMLElement,
+    text: string,
+    editable: boolean,
+    onChange: (value: string) => void,
+    onSave: () => void,
+  ) {
+    this.setEditable(editable);
+    body.appendChild(this.root);
+    this.showEditor();
+    this.toolbar.hidden = false;
+    this.moreButton.hidden = true;
+    this.editor = createMarkdownEditor(this.editorHost, {
+      channel: "canvas-text-" + this.controllerID,
+      surface: "sidebar",
+      doc: text,
+      readOnly: !editable,
+      onChange,
+      onSave,
+    });
+    this.editor.setMode("live");
+    return this.editor;
   }
 
   private canvasCard = false;
@@ -621,6 +648,7 @@ class SidebarController {
         }
       } else {
         unbindDocumentSync?.();
+        editor?.destroy();
       }
     })();
   }

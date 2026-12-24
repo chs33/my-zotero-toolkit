@@ -40,6 +40,8 @@ import {
 import type {
   CanvasCardCommand,
   CanvasSelectionState,
+  CanvasTextSource,
+  TextPanelUpdate,
 } from "../model/protocol";
 import { CanvasAssetReaderContext } from "./canvas-assets";
 import { embedCanvasExportAssets } from "./export-assets";
@@ -659,8 +661,9 @@ export interface WhiteboardAppProps {
   }) => void;
   onOpenNotePanel?: (
     nodeId: string,
-    source: NoteSource | AttachmentSource,
+    source: NoteSource | AttachmentSource | CanvasTextSource,
   ) => void;
+  onCloseTextPanel?: (sessionId: string) => void;
   onCardAction?: (action: CanvasCardAction) => void;
   getFileStore?: () => StoreCanvasFile | undefined;
   onOpenFile?: (payload: { nodeId: string; attachmentId?: string }) => void;
@@ -699,6 +702,7 @@ export interface WhiteboardAppProps {
 }
 
 export interface WhiteboardRuntime {
+  updateTextPanel: (update: TextPanelUpdate) => void;
   setEditable: (editable: boolean) => void;
   setSidebar: (sidebar: boolean) => void;
   setSidebarFocus: (focused: boolean) => void;
@@ -773,6 +777,17 @@ export interface WhiteboardRuntime {
   ) => void;
   setSaveState: (state: "saved" | "saving" | "error") => void;
   setAttachmentSyncState: (state: WhiteboardAttachmentSyncState) => void;
+}
+
+function isCanvasTextCard(
+  model: CanvasNode,
+): model is Extract<CanvasNode, { kind: "text" | "note" }> {
+  return (
+    !hasOpaqueCanvasNode(model) &&
+    !canvasNodeInk(model) &&
+    ((model.kind === "text" && !canvasNodeLinkUrl(model)) ||
+      (model.kind === "note" && !model.source))
+  );
 }
 
 function newId(kind: string) {
@@ -3373,10 +3388,90 @@ export function WhiteboardApp(props: WhiteboardAppProps): ReactElement {
     [copiedStyle, nodesRef, cancelFormatPainter, applyStyleToNodes],
   );
 
-  const startEdit = useCallback((nodeId: string) => {
+  // Keep only the expected text and last revision for the active panel.
+  // Undo, conversion, deletion, or an external replacement invalidate its edits.
+  const textPanel = useRef<
+    (CanvasTextSource & { nodeId: string; revision?: number }) | null
+  >(null);
+  const closeTextPanel = useCallback((sessionId: string) => {
+    if (textPanel.current?.sessionId === sessionId) textPanel.current = null;
+    propsRef.current.onCloseTextPanel?.(sessionId);
+  }, []);
+  const matchesTextPanel = useCallback(
+    (draft: CanvasTextSource & { nodeId: string }) => {
+      const node = nodesRef.current.find((item) => item.id === draft.nodeId);
+      return (
+        node &&
+        isCanvasTextCard(node.data.model) &&
+        flowNodeText(node) === draft.text &&
+        editingRef.current?.nodeId !== node.id
+      );
+    },
+    [nodesRef],
+  );
+  useEffect(() => {
+    const draft = textPanel.current;
+    if (draft && !matchesTextPanel(draft)) closeTextPanel(draft.sessionId);
+  }, [nodes, editing, matchesTextPanel, closeTextPanel]);
+
+  const updateTextPanel = useCallback(
+    (update: TextPanelUpdate) => {
+      const { sessionId, nodeId, action, text } = update;
+      if (action === "open") textPanel.current = { sessionId, nodeId, text };
+      const draft = textPanel.current;
+      if (
+        !draft ||
+        draft.sessionId !== sessionId ||
+        draft.nodeId !== nodeId ||
+        !matchesTextPanel(draft)
+      ) {
+        closeTextPanel(sessionId);
+        return;
+      }
+      if (editableRef.current && text !== draft.text) {
+        // Consecutive keystrokes share one canvas undo entry. A separate
+        // canvas operation (e.g. a move) starts a new entry on the next edit.
+        if (draft.revision !== documentHistory.revision) pushHistory();
+        draft.text = text;
+        setNodes((current) =>
+          current.map((node) =>
+            node.id === nodeId
+              ? updateFlowNodeModel(node, (model) =>
+                  updateCanvasNodeText(model, text),
+                )
+              : node,
+          ),
+        );
+        bump();
+        draft.revision = documentHistory.revision;
+      }
+      if (action === "save" && editableRef.current) propsRef.current.onSave();
+      if (action === "close") closeTextPanel(sessionId);
+    },
+    [
+      matchesTextPanel,
+      closeTextPanel,
+      documentHistory,
+      pushHistory,
+      setNodes,
+      bump,
+    ],
+  );
+
+  const startEdit = useCallback((nodeId: string, usePanel = true) => {
     const model = nodesRef.current.find((node) => node.id === nodeId)?.data
       .model;
     if (!model || hasOpaqueCanvasNode(model) || canvasNodeInk(model)) return;
+    if (usePanel && propsRef.current.onOpenNotePanel && isCanvasTextCard(model)) {
+      setMenu(null);
+      setDetailsTarget(null);
+      setEditingEdge(null);
+      propsRef.current.onOpenNotePanel(nodeId, {
+        sessionId: newId("text-panel"),
+        text: model.kind === "note" ? model.content : model.data.title,
+      });
+      return;
+    }
     if (model.kind === "note" && model.source) {
       setMenu(null);
       setDetailsTarget(null);
@@ -3412,7 +3507,8 @@ export function WhiteboardApp(props: WhiteboardAppProps): ReactElement {
       if (!result) return;
       pushHistory();
       applyDocument(result.document);
-      startEdit(result.noteId);
+      // A newly connected card is not mounted yet. Start typing inline.
+      startEdit(result.noteId, false);
       bump();
     },
     [applyDocument, bump, pushHistory, startEdit],
@@ -4788,6 +4884,7 @@ export function WhiteboardApp(props: WhiteboardAppProps): ReactElement {
 
   useEffect(() => {
     const runtime: WhiteboardRuntime = {
+      updateTextPanel,
       setEditable,
       setSidebar,
       setSidebarFocus,
@@ -5091,6 +5188,7 @@ export function WhiteboardApp(props: WhiteboardAppProps): ReactElement {
     pushHistory,
     setNodes,
     updateEditingDraft,
+    updateTextPanel,
   ]);
 
   useEffect(() => {

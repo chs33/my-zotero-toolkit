@@ -554,6 +554,126 @@ describe("Scholar Sketch in MyToolkit", function () {
     }
   });
 
+  it("edits canvas text in the Markdown side panel without replacing the card", async function () {
+    const win = Zotero.getMainWindow();
+    const { canvas } = (Zotero as any).ScholarSketch.api;
+    const file = await canvas.fromItems([]);
+    const geometry = { x: 32, y: 42, width: 286, height: 131 };
+    file.nodes.push(
+      { id: "draft", type: "text", text: "First\nsecond", ...geometry },
+      { id: "other", type: "text", text: "Other", ...geometry, y: 210 },
+    );
+    file.edges.push({ id: "connected", fromNode: "draft", toNode: "other" });
+    const board = await canvas.create({ canvas: file });
+    let tab: string | undefined;
+    try {
+      await canvas.open(board.itemID);
+      tab = win.Zotero_Tabs.selectedID;
+      const frame = await waitForEditor(
+        '.zmd-whiteboard-iframe[src*="channel=' + tab + '"]',
+        '.react-flow__node[data-id="draft"]',
+      );
+      const doc = frame.contentDocument!;
+      const panel = () =>
+        frame.parentElement!.querySelector<HTMLElement>(
+          ".zmd-board-note-panel",
+        );
+      const editor = () =>
+        panel()?.querySelector<HTMLIFrameElement>(".zmd-codemirror-iframe")
+          ?.contentDocument;
+      const card = (id: string) =>
+        doc.querySelector<HTMLElement>(
+          '.react-flow__node[data-id="' + id + '"]',
+        )!;
+      const open = (id: string) => {
+        const rect = card(id).getBoundingClientRect();
+        card(id).dispatchEvent(
+          new win.MouseEvent("dblclick", {
+            bubbles: true,
+            clientX: rect.left + 24,
+            clientY: rect.top + 26,
+          }),
+        );
+      };
+      open("draft");
+      await until(
+        () =>
+          editor()
+            ?.querySelector(".cm-content")
+            ?.textContent?.includes("First"),
+        "text editor missing",
+      );
+      assert.notExists(doc.querySelector(".zmd-board-in-shape-edit"));
+      assert.exists(panel()?.querySelector('[data-action="bold"]'));
+      const cm = editor()!;
+      cm.querySelector<HTMLElement>(".cm-content")!.focus();
+      cm.getSelection()!.collapse(cm.querySelector(".cm-line")!, 0);
+      cm.execCommand("insertText", false, "**Edited** ");
+      await until(
+        () => card("draft").textContent?.includes("Edited"),
+        "text change did not reach card",
+      );
+      cm.execCommand("insertText", false, "again ");
+      open("other");
+      await until(
+        () =>
+          editor()
+            ?.querySelector(".cm-content")
+            ?.textContent?.includes("Other"),
+        "text switch failed",
+      );
+      assert.lengthOf(
+        frame.parentElement!.querySelectorAll(".zmd-board-note-panel"),
+        1,
+      );
+      panel()!.querySelector<HTMLButtonElement>("header button")!.click();
+      await until(() => !panel(), "panel did not close");
+      const updated = "**Edited** again First\nsecond";
+      assert.include(card("draft").textContent ?? "", updated);
+      open("draft");
+      await until(
+        () =>
+          editor()
+            ?.querySelector(".cm-content")
+            ?.textContent?.includes("Edited"),
+        "text did not reopen",
+      );
+      const history = doc.querySelectorAll<HTMLButtonElement>(
+        ".zmd-board-history-tools button",
+      );
+      history[0].click();
+      await until(
+        () => !card("draft").textContent?.includes("Edited"),
+        "undo did not restore text",
+      );
+      await until(() => !panel(), "stale draft survived board undo");
+      history[1].click();
+      await until(
+        () => card("draft").textContent?.includes("Edited"),
+        "redo failed",
+      );
+      let saved;
+      for (let i = 0; i < 60; i++) {
+        saved = (await canvas.read(board.itemID)).canvas;
+        if (
+          saved.nodes.find((node: any) => node.id === "draft")?.text === updated
+        )
+          break;
+        await Zotero.Promise.delay(100);
+      }
+      const result = saved.nodes.find((node: any) => node.id === "draft");
+      assert.equal(result.text, updated);
+      assert.notExists(result.bamboo?.node?.source);
+      for (const [key, value] of Object.entries(geometry))
+        assert.equal(result[key], value);
+      assert.equal(saved.edges[0].fromNode, "draft");
+      assert.equal(saved.edges[0].toNode, "other");
+    } finally {
+      if (tab) await win.Zotero_Tabs.close(tab);
+      await Zotero.Items.get(board.itemID).eraseTx();
+    }
+  });
+
   it("saves and reads a slide deck", async function () {
     const { slides } = (Zotero as any).ScholarSketch.api;
     const parent = new Zotero.Item("presentation");

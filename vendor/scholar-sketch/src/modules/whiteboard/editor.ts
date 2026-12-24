@@ -593,6 +593,12 @@ export function createWhiteboardEditor(
         type: "notePreviewChanged",
         payload: { source },
       }),
+    (payload) =>
+      post({
+        source: WHITEBOARD_MESSAGE_SOURCE,
+        type: "textPanelUpdate",
+        payload,
+      }),
     () =>
       options.onError?.(
         options.labels?.noteEditUnavailable ?? "This note is unavailable.",
@@ -758,6 +764,9 @@ export function createWhiteboardEditor(
         else reply({ status: "unavailable", markdown: null });
         break;
       }
+      case "closeTextPanel":
+        boardNotes.endText(data.payload.sessionId);
+        break;
       case "openNotePanel":
         void boardNotes.open(data.payload.nodeId, data.payload.source);
         break;

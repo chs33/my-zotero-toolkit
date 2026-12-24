@@ -659,6 +659,17 @@ export interface CanvasSelectionState {
 export type CanvasAssetReadMode = "image" | "file" | "exists";
 export type CanvasAssetReadResult = Uint8Array<ArrayBuffer> | true | null;
 
+/** A canvas-owned draft, never a Zotero attachment or note. */
+export interface CanvasTextSource {
+  sessionId: string;
+  text: string;
+}
+
+export interface TextPanelUpdate extends CanvasTextSource {
+  nodeId: string;
+  action: "open" | "change" | "save" | "close";
+}
+
 export type ParentToWhiteboardMessage = WhiteboardProtocolMessage &
   (
     | { type: "init"; payload: WhiteboardInitPayload }
@@ -684,6 +695,7 @@ export type ParentToWhiteboardMessage = WhiteboardProtocolMessage &
         type: "notePreviewResult";
         payload: { requestId: string; preview: NotePreview };
       }
+    | { type: "textPanelUpdate"; payload: TextPanelUpdate }
     | { type: "notePreviewChanged"; payload: { source: NoteSource | AttachmentSource } }
     | { type: "noteEditResult"; payload: NoteEditResult }
     | {
@@ -825,8 +837,12 @@ export type WhiteboardToParentBody =
     }
   | {
       type: "openNotePanel";
-      payload: { nodeId: string; source: NoteSource | AttachmentSource };
+      payload: {
+        nodeId: string;
+        source: NoteSource | AttachmentSource | CanvasTextSource;
+      };
     }
+  | { type: "closeTextPanel"; payload: { sessionId: string } }
   | { type: "editNote"; payload: NoteEditRequest }
   | { type: "canvasCardReply"; payload: CanvasCardReply }
   | { type: "canvasCardAction"; payload: CanvasCardAction }
@@ -935,6 +951,7 @@ const activeWhiteboardToParentTypes = {
   readCanvasAsset: true,
   readNotePreview: true,
   openNotePanel: true,
+  closeTextPanel: true,
   editNote: true,
   canvasCardReply: true,
   canvasCardAction: true,
@@ -977,6 +994,7 @@ const activeParentToWhiteboardTypes = {
   canvasAssetResult: true,
   notePreviewResult: true,
   notePreviewChanged: true,
+  textPanelUpdate: true,
   noteEditResult: true,
   canvasPasteAssetsReady: true,
   canvasCardCommand: true,
@@ -2199,7 +2217,18 @@ function validateWhiteboardToParentMessageForChannel(
         isPlainRecord(payload) &&
         hasExactKeys(payload, ["nodeId", "source"]) &&
         isNonEmptyString(payload.nodeId) &&
-        (isNoteSource(payload.source) || isAttachmentSource(payload.source))
+        (isNoteSource(payload.source) ||
+          isAttachmentSource(payload.source) ||
+          (isPlainRecord(payload.source) &&
+            hasExactKeys(payload.source, ["sessionId", "text"]) &&
+            isNonEmptyString(payload.source.sessionId) &&
+            typeof payload.source.text === "string"))
+      );
+    case "closeTextPanel":
+      return (
+        isPlainRecord(payload) &&
+        hasExactKeys(payload, ["sessionId"]) &&
+        isNonEmptyString(payload.sessionId)
       );
     case "readNotePreview":
       return (
@@ -2582,6 +2611,18 @@ function validateParentToWhiteboardMessageForChannel(
         (payload.markdown === null ||
           (typeof payload.markdown === "string" &&
             payload.markdown.length <= MAX_NOTE_EDIT_CHARS))
+      );
+    case "textPanelUpdate":
+      return (
+        isPlainRecord(payload) &&
+        hasExactKeys(payload, ["sessionId", "nodeId", "action", "text"]) &&
+        isNonEmptyString(payload.sessionId) &&
+        isNonEmptyString(payload.nodeId) &&
+        typeof payload.text === "string" &&
+        (payload.action === "open" ||
+          payload.action === "change" ||
+          payload.action === "save" ||
+          payload.action === "close")
       );
     case "notePreviewChanged":
       return (

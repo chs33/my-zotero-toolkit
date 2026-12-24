@@ -6,8 +6,13 @@ import {
 } from "../../../packages/whiteboard/src/model/academic";
 import { readNativePreview } from "./native-preview";
 import { mountNotePanel } from "./note-panel";
-import type { WhiteboardLabels } from "./protocol";
+import type {
+  CanvasTextSource,
+  TextPanelUpdate,
+  WhiteboardLabels,
+} from "./protocol";
 import { createMarkdownSidebar } from "../markdown/sidebar";
+import { toEditorText } from "../markdown/editor-protocol";
 import { isMarkdownAttachment } from "../markdown/detect";
 
 interface NativeEditor extends HTMLElement {
@@ -26,7 +31,8 @@ interface NativeEditor extends HTMLElement {
 let closeActive: (() => Promise<void>) | undefined;
 type PanelSource = NoteSource | AttachmentSource;
 interface PanelSession {
-  item: Zotero.Item;
+  item?: Zotero.Item;
+  endText?: (sessionId: string) => void;
   writable: boolean;
   identity: string;
   focus: () => void;
@@ -60,6 +66,7 @@ export function createBoardNoteHost(
   editable: boolean,
   labels: WhiteboardLabels | undefined,
   changed: (source: PanelSource) => void,
+  sendText: (update: TextPanelUpdate) => void,
   unavailable: () => void,
 ) {
   const doc = iframe.ownerDocument;
@@ -135,43 +142,62 @@ export function createBoardNoteHost(
     return active?.close() ?? Promise.resolve();
   };
 
-  async function open(nodeId: string, source: PanelSource) {
+  async function open(nodeId: string, source: PanelSource | CanvasTextSource) {
     const board = iframe.contentDocument;
     const card = board?.querySelector<HTMLElement>(
       '.react-flow__node[data-id="' + win.CSS.escape(nodeId) + '"]',
     );
+    if (!board || !iframe.parentElement || disposed || !card) return;
+    const local = "sessionId" in source;
     const native = "noteKey" in source;
-    const identity = native
-      ? noteSourceIdentity(source)
-      : attachmentSourceIdentity(source);
-    const marker = native ? "data-native-note" : "data-markdown-note";
-    if (
-      !board ||
-      !iframe.parentElement ||
-      disposed ||
-      card?.querySelector("[" + marker + "]")?.getAttribute(marker) !== identity
-    )
-      return;
+    const identity = local
+      ? "text:" + nodeId
+      : native
+        ? noteSourceIdentity(source)
+        : attachmentSourceIdentity(source);
+    if (local) {
+      if (
+        !card.querySelector(
+          ".zmd-board-card.is-text, .zmd-board-card.is-note",
+        ) ||
+        card.querySelector("[data-native-note], .zmd-board-link-card")
+      )
+        return;
+    } else {
+      const marker = native ? "data-native-note" : "data-markdown-note";
+      if (
+        card.querySelector("[" + marker + "]")?.getAttribute(marker) !==
+        identity
+      )
+        return;
+    }
     const ticket = ++sequence;
     if (active?.identity === identity && !active.closing) {
       active.focus();
       return;
     }
     try {
-      const id = libraryID(source);
-      if (!id) throw new Error("Library unavailable");
-      const item = native
-        ? await lookup(source)
-        : await Zotero.Items.getByLibraryAndKeyAsync(id, source.attachmentKey);
-      if (ticket !== sequence || disposed) return;
-      if (
-        !item ||
-        item.deleted ||
-        item.parentItem?.deleted ||
-        (!native &&
-          (!isMarkdownAttachment(item) || !(await item.getFilePathAsync())))
-      )
-        throw new Error("Note unavailable");
+      let item: Zotero.Item | undefined;
+      if (!local) {
+        const id = libraryID(source);
+        if (!id) throw new Error("Library unavailable");
+        const match = native
+          ? await lookup(source)
+          : await Zotero.Items.getByLibraryAndKeyAsync(
+              id,
+              source.attachmentKey,
+            );
+        if (ticket !== sequence || disposed) return;
+        if (
+          !match ||
+          match.deleted ||
+          match.parentItem?.deleted ||
+          (!native &&
+            (!isMarkdownAttachment(match) || !(await match.getFilePathAsync())))
+        )
+          throw new Error("Note unavailable");
+        item = match;
+      }
       // A failed Markdown save keeps its live buffer and aborts the switch.
       if (ticket !== sequence || disposed) return;
       while (closeActive && ticket === sequence && !disposed)
@@ -183,8 +209,8 @@ export function createBoardNoteHost(
         !iframe.parentElement
       )
         return;
-      if (item.deleted || item.parentItem?.deleted) return unavailable();
-      mount(board, source, identity, item);
+      if (item?.deleted || item?.parentItem?.deleted) return unavailable();
+      mount(board, nodeId, source, identity, item);
     } catch (error) {
       if (ticket !== sequence || disposed) return;
       Zotero.logError(error as Error);
@@ -194,21 +220,20 @@ export function createBoardNoteHost(
 
   function mount(
     board: Document,
-    source: PanelSource,
+    nodeId: string,
+    source: PanelSource | CanvasTextSource,
     identity: string,
-    item: Zotero.Item,
+    item?: Zotero.Item,
   ) {
     const native = "noteKey" in source;
-    const library = Zotero.Libraries.get(item.libraryID);
-    const writable = !!(
+    const library = item && Zotero.Libraries.get(item.libraryID);
+    const writable =
       editable &&
-      item.isEditable() &&
-      library &&
-      library.editable
-    );
-    const title =
-      (native ? item.getNoteTitle() : item.getField("title")) ||
-      (native ? "Zotero" : "Markdown");
+      (!item || !!(item.isEditable() && library && library.editable));
+    const title = !item
+      ? (labels?.editText ?? "Edit text")
+      : (native ? item.getNoteTitle() : item.getField("title")) ||
+        (native ? "Zotero" : "Markdown");
     const { panel, body, status } = mountNotePanel(
       iframe,
       title,
@@ -217,6 +242,7 @@ export function createBoardNoteHost(
     );
     let editor: NativeEditor | undefined;
     let sidebar: ReturnType<typeof createMarkdownSidebar> | undefined;
+    let finishText: (() => Promise<void>) | undefined;
     let inner: Window | null = null;
     let timer = 0;
     const session: PanelSession = {
@@ -266,10 +292,11 @@ export function createBoardNoteHost(
       session.closing = (async () => {
         if (sidebar) {
           panel.inert = true;
-          await sidebar.closeItemSession(session.item.id);
+          if (finishText && !disposed) await finishText();
+          else if (item) await sidebar.closeItemSession(item.id);
         }
         teardown();
-        if (!native && !disposed) changed(source);
+        if ("attachmentKey" in source && !disposed) changed(source);
       })().catch((error) => {
         panel.inert = false;
         session.closing = undefined;
@@ -300,7 +327,65 @@ export function createBoardNoteHost(
       focus();
     }
     try {
-      if (native) {
+      if ("sessionId" in source) {
+        sidebar = createMarkdownSidebar(
+          win as unknown as _ZoteroTypes.MainWindow,
+          body,
+        );
+        const { sessionId, text } = source;
+        const original = toEditorText(text);
+        const send = (action: TextPanelUpdate["action"], value: string) => {
+          if (active !== session || disposed) return;
+          // CodeMirror normalizes line endings even on an untouched snapshot.
+          sendText({
+            nodeId,
+            sessionId,
+            action,
+            text: value === original ? text : value,
+          });
+        };
+        send("open", text);
+        const markdown = sidebar.openCanvasText(
+          body,
+          text,
+          writable,
+          (value) => send("change", value),
+          () => send("save", markdown.getValue()),
+        );
+        let acknowledge: (() => void) | undefined;
+        // An undo, deletion, or conversion on the canvas invalidates the
+        // editor. Never replay its old buffer over the board's replacement.
+        session.endText = (id) => {
+          if (sessionId !== id) return;
+          if (acknowledge) acknowledge();
+          else teardown();
+        };
+        finishText = async () => {
+          const value = await markdown.requestSnapshot();
+          if (active !== session || disposed) return;
+          // Wait for the board to apply the final keystroke before the tab's
+          // save coordinator checks whether the canvas is dirty.
+          await new Promise<void>((resolve, reject) => {
+            const timeout = win.setTimeout(() => {
+              acknowledge = undefined;
+              reject(new Error("Canvas did not acknowledge the text edit"));
+            }, 3000);
+            acknowledge = () => {
+              win.clearTimeout(timeout);
+              resolve();
+            };
+            send("close", value);
+          });
+        };
+        void markdown.ready
+          .then(() =>
+            ready(
+              (markdown.view.contentDOM as HTMLIFrameElement).contentWindow,
+              () => markdown.focus(),
+            ),
+          )
+          .catch(fail);
+      } else if (native && item) {
         const element = doc.createXULElement(
           "note-editor",
         ) as unknown as NativeEditor;
@@ -326,7 +411,7 @@ export function createBoardNoteHost(
             .catch(fail);
         });
         element.item = item;
-      } else {
+      } else if (item) {
         sidebar = createMarkdownSidebar(
           win as unknown as _ZoteroTypes.MainWindow,
           body,
@@ -360,6 +445,7 @@ export function createBoardNoteHost(
     open,
     reset,
     close,
+    endText: (sessionId: string) => active?.endText?.(sessionId),
     async preview(source: NoteSource) {
       const item = await lookup(source);
       if (!item) return null;

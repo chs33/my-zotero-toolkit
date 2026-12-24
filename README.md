@@ -30,9 +30,12 @@ active at startup. Both use the same Scholar Sketch preferences and data.
 
 ### Editing notes beside a whiteboard
 
-Double-click a Zotero note or a linked Markdown card to open the original
-in the right panel. Zotero notes use the native editor. Markdown attachments
-use Scholar Sketch’s CodeMirror editor with live preview and autosave.
+Double-click a text card, local note, or linked Markdown card to open
+Scholar Sketch’s Markdown editor in the right panel. Text cards and local
+notes save directly in the canvas, keeping their positions and connections.
+Linked Markdown notes save to the original attachment. Double-click a native
+Zotero note to open Zotero’s editor in the same panel.
+
 You can pan and zoom the board while the editor is open. Drag the divider
 to resize the panel, double-click another note to switch, or use **×** or
 **Escape** to close. The panel saves pending edits before switching notes.
