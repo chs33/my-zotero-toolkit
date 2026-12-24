@@ -684,7 +684,7 @@ export type ParentToWhiteboardMessage = WhiteboardProtocolMessage &
         type: "notePreviewResult";
         payload: { requestId: string; preview: NotePreview };
       }
-    | { type: "nativeNoteChanged"; payload: { source: NoteSource } }
+    | { type: "notePreviewChanged"; payload: { source: NoteSource | AttachmentSource } }
     | { type: "noteEditResult"; payload: NoteEditResult }
     | {
         type: "canvasPasteAssetsReady";
@@ -824,8 +824,8 @@ export type WhiteboardToParentBody =
       payload: { requestId: string; source: AttachmentSource | NoteSource };
     }
   | {
-      type: "openNativeNote";
-      payload: { nodeId: string; source: NoteSource };
+      type: "openNotePanel";
+      payload: { nodeId: string; source: NoteSource | AttachmentSource };
     }
   | { type: "editNote"; payload: NoteEditRequest }
   | { type: "canvasCardReply"; payload: CanvasCardReply }
@@ -934,7 +934,7 @@ const activeWhiteboardToParentTypes = {
   snapshot: true,
   readCanvasAsset: true,
   readNotePreview: true,
-  openNativeNote: true,
+  openNotePanel: true,
   editNote: true,
   canvasCardReply: true,
   canvasCardAction: true,
@@ -976,7 +976,7 @@ const activeParentToWhiteboardTypes = {
   requestSnapshot: true,
   canvasAssetResult: true,
   notePreviewResult: true,
-  nativeNoteChanged: true,
+  notePreviewChanged: true,
   noteEditResult: true,
   canvasPasteAssetsReady: true,
   canvasCardCommand: true,
@@ -2194,12 +2194,12 @@ function validateWhiteboardToParentMessageForChannel(
             payload.expected.length <= MAX_NOTE_EDIT_CHARS &&
             payload.markdown.length <= MAX_NOTE_EDIT_CHARS)
       );
-    case "openNativeNote":
+    case "openNotePanel":
       return (
         isPlainRecord(payload) &&
         hasExactKeys(payload, ["nodeId", "source"]) &&
         isNonEmptyString(payload.nodeId) &&
-        isNoteSource(payload.source)
+        (isNoteSource(payload.source) || isAttachmentSource(payload.source))
       );
     case "readNotePreview":
       return (
@@ -2583,11 +2583,11 @@ function validateParentToWhiteboardMessageForChannel(
           (typeof payload.markdown === "string" &&
             payload.markdown.length <= MAX_NOTE_EDIT_CHARS))
       );
-    case "nativeNoteChanged":
+    case "notePreviewChanged":
       return (
         isPlainRecord(payload) &&
         hasExactKeys(payload, ["source"]) &&
-        isNoteSource(payload.source)
+        (isNoteSource(payload.source) || isAttachmentSource(payload.source))
       );
     case "notePreviewResult":
       return (

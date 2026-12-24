@@ -118,6 +118,8 @@ export function createMarkdownSidebar(
   controllers.bind(win, body, controller);
   return {
     render: controller.render.bind(controller),
+    openCard: controller.openCard.bind(controller),
+    closeItemSession: controller.closeItemSession.bind(controller),
     setActive: controller.setActive.bind(controller),
     destroy: () => {
       controllers.release(win, body);
@@ -187,6 +189,32 @@ class SidebarController {
       this.reader?.returnToList();
     }
     return true;
+  }
+
+  private canvasCard = false;
+
+  /** The canvas supplies its own panel header and always opens one specific file. */
+  async openCard(
+    body: HTMLElement,
+    item: Zotero.Item,
+    editable: boolean,
+    summary: (text: string) => void,
+  ) {
+    this.canvasCard = true;
+    this.item = item;
+    this.setEditable(editable);
+    this.bindSummary(summary);
+    body.appendChild(this.root);
+    await this.openEditor(item, ++this.renderSeq);
+    const editor = this.editor;
+    if (!editor) {
+      if (!this.destroyed)
+        throw new Error(getString("whiteboard-note-edit-unavailable"));
+      return;
+    }
+    this.toolbar.hidden = false;
+    await editor.ready;
+    if (!this.destroyed && editor === this.editor) return editor;
   }
 
   private active = true;
@@ -892,7 +920,9 @@ class SidebarController {
     linkPreview.bindLinks(this.root);
     const editor = createMarkdownEditor(this.editorHost, {
       libraryID: item.libraryID,
-      channel: `pane-${item.id}`,
+      channel: this.canvasCard
+        ? `canvas-note-${this.controllerID}-${item.id}`
+        : `pane-${item.id}`,
       surface: "sidebar",
       doc: content,
       readOnly: !this.editable,
@@ -944,8 +974,15 @@ class SidebarController {
     });
     this.editor = editor;
     editor.setMode("live");
-    const assertReaderWritable = () => {
-      if (!this.reader?.canEdit(item))
+    const assertWritable = () => {
+      if (
+        this.canvasCard
+          ? !this.editable ||
+            item.deleted ||
+            item.parentItem?.deleted ||
+            !item.isEditable()
+          : !this.reader?.canEdit(item)
+      )
         throw new Error(getString("note-convert-unavailable"));
     };
     const save: SaveCoordinator = new SaveCoordinator({
@@ -957,7 +994,7 @@ class SidebarController {
       write: async (value, request) => {
         // A forced snapshot protects late input. Merely returning to the
         // reader list must not rename or queue upload of an unchanged note.
-        if (this.reader) {
+        if (this.reader || this.canvasCard) {
           if (
             !save.dirty &&
             !request.cleanupImages &&
@@ -967,10 +1004,11 @@ class SidebarController {
               value === fileRevision.content.replace(/\r\n?/g, "\n"))
           )
             return;
-          assertReaderWritable();
+          assertWritable();
         }
         await persistMarkdownContent(item, value, {
-          validateReplacement: this.reader ? assertReaderWritable : undefined,
+          validateReplacement:
+            this.reader || this.canvasCard ? assertWritable : undefined,
           revision: fileRevision,
           deletedImages,
           canDeleteImages: () =>
@@ -990,7 +1028,7 @@ class SidebarController {
     this.save = save;
     this.unbindBacklinks?.();
     // The compact reader editor must not trigger a library-wide backlink scan.
-    if (!this.reader)
+    if (!this.reader && !this.canvasCard)
       this.unbindBacklinks = mountNoteBacklinks(this.root, item, this.win, {
         onNavigateNote,
       });
@@ -1358,7 +1396,8 @@ class SidebarController {
     }
     const targetElement = target as Element;
     const button = targetElement.closest(".btn[data-pane]") as
-      (Element & { dataset: DOMStringMap }) | null;
+      | (Element & { dataset: DOMStringMap })
+      | null;
     const action = sidebarFocusAction(
       button?.dataset.pane ?? null,
       this.focusPaneID,

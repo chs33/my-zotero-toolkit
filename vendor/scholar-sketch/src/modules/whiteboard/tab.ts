@@ -78,6 +78,8 @@ import { openEmbeddedFile } from "./embedded-file-open";
 import { resolveNativeAcademicDrop } from "./native-drop";
 import { toast } from "./toast";
 
+import { documentSyncRegistry } from "../markdown/document-sync";
+import { injectMarkdownStyles } from "../markdown/styles";
 import { injectWhiteboardStyles } from "./styles";
 import { bindFeatureUpdates } from "../feature-updates";
 
@@ -1260,7 +1262,12 @@ function mountWhiteboardUI(
         await import("../markdown/link-preview-content");
       return readNotePreview(
         source,
-        zoteroNotePreviewDependencies((item) => markdownContent(item, win)),
+        zoteroNotePreviewDependencies(async (item) => {
+          // The link preview reader can see a retained sidebar or tab first.
+          // Refresh only clean views, without flushing anyone else's draft.
+          await documentSyncRegistry.refreshCleanViews(item.id);
+          return markdownContent(item, win);
+        }),
       );
     },
     async onEditNote(request) {
@@ -1656,6 +1663,7 @@ async function mountWhiteboardSurface(
       win.addEventListener("unload", onUnload, true);
       host = root;
       tabID = `whiteboard-window-${canvasId}`;
+      injectMarkdownStyles(win);
       injectWhiteboardStyles(win);
     } else {
       const tab = mainWin.Zotero_Tabs.add({
@@ -1835,6 +1843,7 @@ export function closeWhiteboardSession(tabID: string): Promise<boolean> {
       }
       if (session.view) session.view.root.inert = true;
       try {
+        await session.editor?.closeNotePanel();
         let flushed = true;
         if (session.surface === "window" || session.surface === "sidebar") {
           // Native close is cancelled until this final snapshot is safely on disk.

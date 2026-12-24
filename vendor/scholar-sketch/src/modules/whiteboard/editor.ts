@@ -1,5 +1,5 @@
 import type { NotePreview } from "../../../packages/whiteboard/src/model/native-preview";
-import { createNativeNoteHost } from "./native-note";
+import { createBoardNoteHost } from "./native-note";
 import type { CanvasAgentPresence } from "../../../packages/whiteboard/src/model/agent-view";
 import type {
   CanvasCardAction,
@@ -79,7 +79,7 @@ export interface WhiteboardHandle {
   setTheme: (theme: WhiteboardTheme) => void;
   setSidebarFocus: (focused: boolean) => void;
   setTemplates: (templates: NoteTemplate[]) => void;
-  closeNativeNote: () => void;
+  closeNotePanel: () => Promise<void>;
   loadSnapshot: (snapshot: CanvasDocument) => void;
   requestSnapshot: () => Promise<WhiteboardSnapshot>;
   requestCardCommand: (
@@ -583,13 +583,14 @@ export function createWhiteboardEditor(
     return true;
   };
 
-  const nativeNotes = createNativeNoteHost(
+  const boardNotes = createBoardNoteHost(
     iframe,
     options.editable !== false,
+    options.labels,
     (source) =>
       post({
         source: WHITEBOARD_MESSAGE_SOURCE,
-        type: "nativeNoteChanged",
+        type: "notePreviewChanged",
         payload: { source },
       }),
     () =>
@@ -632,7 +633,7 @@ export function createWhiteboardEditor(
 
     switch (data.type) {
       case "ready": {
-        nativeNotes.reset();
+        boardNotes.reset();
         epoch++;
         // The ready handshake identifies the loaded whiteboard document;
         // the iframe can initially expose a complete about:blank document.
@@ -757,8 +758,8 @@ export function createWhiteboardEditor(
         else reply({ status: "unavailable", markdown: null });
         break;
       }
-      case "openNativeNote":
-        nativeNotes.open(data.payload.nodeId, data.payload.source);
+      case "openNotePanel":
+        void boardNotes.open(data.payload.nodeId, data.payload.source);
         break;
       case "readNotePreview": {
         const { requestId, source } = data.payload;
@@ -772,7 +773,7 @@ export function createWhiteboardEditor(
             });
         };
         if ("noteKey" in source)
-          void nativeNotes.preview(source).then(reply, () => reply(null));
+          void boardNotes.preview(source).then(reply, () => reply(null));
         else if (options.onReadNotePreview)
           void options.onReadNotePreview(source).then(reply, () => reply(null));
         else reply(null);
@@ -1073,7 +1074,7 @@ export function createWhiteboardEditor(
     destroy() {
       if (destroyed) return;
       destroyed = true;
-      nativeNotes.destroy();
+      boardNotes.destroy();
       releaseFileImports();
       ownerWin?.removeEventListener("message", onMessage);
       detachDropListeners();
@@ -1129,9 +1130,9 @@ export function createWhiteboardEditor(
         payload: { templates },
       });
     },
-    closeNativeNote: nativeNotes.close,
+    closeNotePanel: boardNotes.close,
     loadSnapshot(snapshot) {
-      nativeNotes.close();
+      void boardNotes.close().catch(() => {});
       pendingSnapshot = snapshot;
       sendOrQueue({
         source: WHITEBOARD_MESSAGE_SOURCE,

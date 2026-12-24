@@ -1,3 +1,4 @@
+import { attachmentSourceIdentity } from "../model/academic";
 import type { NodeProps } from "@xyflow/react";
 import { useContext, useMemo } from "react";
 import { useCanvasAsset } from "../whiteboard/canvas-assets";
@@ -239,6 +240,13 @@ export function AttachmentNode({ data, selected }: NodeProps<CanvasFlowNode>) {
     >
       <h3
         data-canvas-image-state={imageState}
+        data-markdown-note={
+          noteSource &&
+          (activeNote ||
+            isMarkdownCard(model.data.contentType, model.data.title, false))
+            ? attachmentSourceIdentity(noteSource)
+            : undefined
+        }
         className="zmd-board-card-title"
         style={nodeTextStyle(model.style ?? {})}
       >

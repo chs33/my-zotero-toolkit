@@ -74,6 +74,78 @@ export function injectWhiteboardStyles(win: Window) {
   flex: 1 1 auto;
   min-height: 0;
 }
+.zmd-board-note-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  box-sizing: border-box;
+  width: var(--zmd-note-panel-width, clamp(320px, 38%, 560px));
+  max-width: 85%;
+  min-height: 0;
+  border-inline-start: 1px solid var(--zmd-border, #8885);
+  background: var(--zmd-surface, Canvas);
+  color: var(--zmd-text, CanvasText);
+  font: 13px system-ui, sans-serif;
+}
+.zmd-board-note-panel > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 14px;
+  border-bottom: 1px solid var(--zmd-border, #8885);
+}
+.zmd-board-note-panel > header strong {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.zmd-board-note-panel > header small {
+  color: var(--zmd-muted, inherit);
+  max-width: 50%;
+}
+.zmd-board-note-panel > header button {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 18px;
+  border-radius: 5px;
+  cursor: pointer;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+}
+.zmd-board-note-panel > header button:hover {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.zmd-board-note-divider {
+  position: absolute;
+  inset: 0 auto 0 -4px;
+  width: 8px;
+  z-index: 2;
+  cursor: col-resize;
+  touch-action: none;
+}
+.zmd-board-note-divider:is(:hover, :active, :focus-visible) {
+  background: linear-gradient(90deg, transparent 3px, var(--zmd-accent, #477dde) 3px 5px, transparent 5px);
+}
+.zmd-board-note-panel-body,
+.zmd-board-note-panel-body > .zmd-native-note-editor,
+.zmd-board-note-panel-body > .zmd-sidebar,
+.zmd-board-note-panel-body .zmd-sidebar-editor-host {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 auto;
+  min-block-size: 0;
+  max-block-size: none;
+  block-size: auto;
+}
+.zmd-board-note-panel-body, .zmd-board-note-panel-body > .zmd-native-note-editor {
+  overflow: hidden;
+}
 `;
   doc.documentElement.appendChild(style);
 }

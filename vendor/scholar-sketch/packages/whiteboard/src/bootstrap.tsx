@@ -176,7 +176,7 @@ function handleParentMessage(data: ParentToWhiteboardMessage) {
     case "canvasAssetResult":
       canvasAssets.accept(data.payload.requestId, data.payload.result);
       break;
-    case "nativeNoteChanged":
+    case "notePreviewChanged":
       window.dispatchEvent(
         new CustomEvent(NOTE_CHANGED_EVENT, {
           detail: noteSourceKey(data.payload.source),
@@ -398,9 +398,9 @@ function boot() {
             onOpenLink={(href) =>
               postToParent({ type: "openLink", payload: { href } })
             }
-            onOpenNativeNote={(nodeId, source) =>
+            onOpenNotePanel={(nodeId, source) =>
               postToParent({
-                type: "openNativeNote",
+                type: "openNotePanel",
                 payload: { nodeId, source },
               })
             }

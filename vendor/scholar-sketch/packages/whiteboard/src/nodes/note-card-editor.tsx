@@ -50,7 +50,7 @@ export function NoteCardEditor({
   const edit = useContext(NoteEditorContext);
   const labels = useWhiteboardLabels();
   const [state, setState] = useState<State>({ phase: "idle" });
-  const pin = useContext(NoteEditorPinsContext)?.pin;
+  const { pin, openPanel } = useContext(NoteEditorPinsContext) ?? {};
   const active = state.phase !== "idle";
   useLayoutEffect(() => {
     if (active) return pin?.(cardId);
@@ -86,6 +86,7 @@ export function NoteCardEditor({
     failed: label("noteEditFailed", "The note could not be saved."),
   };
   const start = async () => {
+    if (openPanel) return openPanel(cardId, source);
     setState({ phase: "busy" });
     const result = await edit({ source, action: "read" });
     if (!live.current) return;

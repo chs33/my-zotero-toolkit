@@ -28,13 +28,21 @@ active at startup. Both use the same Scholar Sketch preferences and data.
   local MCP connections. On Zotero 10 the MCP endpoint uses Zotero's local
   HTTP server. Access requires a grant.
 
+### Editing notes beside a whiteboard
+
+Double-click a Zotero note or a linked Markdown card to open the original
+in the right panel. Zotero notes use the native editor. Markdown attachments
+use Scholar Sketch’s CodeMirror editor with live preview and autosave.
+You can pan and zoom the board while the editor is open. Drag the divider
+to resize the panel, double-click another note to switch, or use **×** or
+**Escape** to close. The panel saves pending edits before switching notes.
+
 ### Native Zotero notes on a whiteboard
 
 Drag a standalone or child note from the library onto a whiteboard, or choose
-**Add Zotero materials** and select the note. Double-click the card to edit the
-original in Zotero’s note editor. Press **Escape** or click elsewhere to return
-to the board. Zotero handles saving, rich formatting, embedded images, citations,
-and PDF annotations. Read-only notes open in view mode.
+**Add Zotero materials** and select the note. Zotero handles saving, rich
+formatting, embedded images, citations, and PDF annotations. Read-only notes
+open in view mode.
 
 The board stores a reference. Cards preview headings, lists, emphasis, quotes,
 tables, math, highlights, citations, and up to four local embedded images.

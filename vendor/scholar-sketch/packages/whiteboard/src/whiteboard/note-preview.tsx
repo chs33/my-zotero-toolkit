@@ -1,3 +1,4 @@
+import { isMarkdownFilename } from "../../../../src/modules/markdown/detect";
 import type { NotePreview } from "../model/native-preview";
 import {
   createContext,
@@ -83,14 +84,14 @@ export function createNotePreviewClient(
 export function isMarkdownCard(
   contentType: string | undefined,
   title: string | undefined,
+  probePlainText = true,
 ): boolean {
   const type = contentType?.split(";", 1)[0]?.trim().toLowerCase();
   return (
-    !type ||
+    (probePlainText && (!type || type === "text/plain")) ||
     type === "text/markdown" ||
     type === "text/x-markdown" ||
-    type === "text/plain" ||
-    /\.(?:md|markdown)$/i.test(title ?? "")
+    isMarkdownFilename(title ?? "")
   );
 }
 
@@ -148,7 +149,9 @@ export const NoteEditorContext = createContext<NoteEditor | null>(null);
  * Only card IDs belong to the board. The draft and its original text stay
  * together in the editor, outside the canvas document and undo history.
  */
-export function useNoteEditorPins() {
+export function useNoteEditorPins(
+  openPanel?: (nodeId: string, source: AttachmentSource) => void,
+) {
   const [ids, setIds] = useState<ReadonlySet<string>>(() => new Set());
   const pin = useCallback((id: string) => {
     setIds((current) => new Set(current).add(id));
@@ -160,7 +163,7 @@ export function useNoteEditorPins() {
       });
     };
   }, []);
-  return useMemo(() => ({ ids, pin }), [ids, pin]);
+  return useMemo(() => ({ ids, pin, openPanel }), [ids, pin, openPanel]);
 }
 
 export const NoteEditorPinsContext = createContext<ReturnType<

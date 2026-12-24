@@ -8,7 +8,10 @@ import { isWhiteboardAttachment } from "./whiteboard/detect";
 import { WhiteboardSidebar } from "./whiteboard/sidebar";
 
 type ViewKind = "markdown" | "whiteboard" | "reader";
-type SidebarView = ReturnType<typeof createMarkdownSidebar>;
+type SidebarView = Pick<
+  ReturnType<typeof createMarkdownSidebar>,
+  "render" | "setActive" | "destroy"
+>;
 type CollapsibleSection = HTMLElement & { open: boolean; collapsible: boolean };
 
 // Reader sections receive the bibliographic parent for child PDFs. Resolve

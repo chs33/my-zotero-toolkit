@@ -1,8 +1,14 @@
 import {
   noteSourceIdentity,
+  attachmentSourceIdentity,
+  type AttachmentSource,
   type NoteSource,
 } from "../../../packages/whiteboard/src/model/academic";
 import { readNativePreview } from "./native-preview";
+import { mountNotePanel } from "./note-panel";
+import type { WhiteboardLabels } from "./protocol";
+import { createMarkdownSidebar } from "../markdown/sidebar";
+import { isMarkdownAttachment } from "../markdown/detect";
 
 interface NativeEditor extends HTMLElement {
   mode: "edit" | "view";
@@ -17,9 +23,18 @@ interface NativeEditor extends HTMLElement {
 
 // Shared by tab, sidebar and standalone board hosts. Each owns its own
 // observer, but only the foreground card may own a Zotero editor.
-let closeActive: (() => void) | undefined;
+let closeActive: (() => Promise<void>) | undefined;
+type PanelSource = NoteSource | AttachmentSource;
+interface PanelSession {
+  item: Zotero.Item;
+  writable: boolean;
+  identity: string;
+  focus: () => void;
+  close: () => Promise<void>;
+  closing?: Promise<void>;
+}
 
-function libraryID(source: NoteSource) {
+function libraryID(source: PanelSource) {
   return source.library.type === "user"
     ? Zotero.Libraries.userLibraryID
     : Zotero.Groups.get(source.library.groupID)?.libraryID;
@@ -40,10 +55,11 @@ function usable(
   );
 }
 
-export function createNativeNoteHost(
+export function createBoardNoteHost(
   iframe: HTMLIFrameElement,
   editable: boolean,
-  changed: (source: NoteSource) => void,
+  labels: WhiteboardLabels | undefined,
+  changed: (source: PanelSource) => void,
   unavailable: () => void,
 ) {
   const doc = iframe.ownerDocument;
@@ -53,14 +69,7 @@ export function createNativeNoteHost(
     string,
     { source: NoteSource; id?: number; parentID?: number }
   >();
-  let active:
-    | {
-        item?: Zotero.Item;
-        writable?: boolean;
-        identity: string;
-        close: () => void;
-      }
-    | undefined;
+  let active: PanelSession | undefined;
   let disposed = false;
 
   async function lookup(source: NoteSource) {
@@ -111,7 +120,7 @@ export function createNativeNoteHost(
               !usable(active.item, source) ||
               (active.writable && !active.item.isEditable()))
           )
-            active.close();
+            void close().catch(() => {});
           changed(source);
         }
       },
@@ -120,169 +129,237 @@ export function createNativeNoteHost(
     "scholar-sketch-native-notes",
   );
 
-  function open(nodeId: string, source: NoteSource) {
+  let sequence = 0;
+  const close = () => {
+    sequence++;
+    return active?.close() ?? Promise.resolve();
+  };
+
+  async function open(nodeId: string, source: PanelSource) {
     const board = iframe.contentDocument;
-    const root = iframe.parentElement;
     const card = board?.querySelector<HTMLElement>(
       '.react-flow__node[data-id="' + win.CSS.escape(nodeId) + '"]',
     );
-    const identity = noteSourceIdentity(source);
-    const matches = () =>
-      card?.isConnected &&
-      card.querySelector<HTMLElement>("[data-native-note]")?.dataset
-        .nativeNote === identity;
-    if (!board || !root || !card || !matches() || disposed) return;
+    const native = "noteKey" in source;
+    const identity = native
+      ? noteSourceIdentity(source)
+      : attachmentSourceIdentity(source);
+    const marker = native ? "data-native-note" : "data-markdown-note";
+    if (
+      !board ||
+      !iframe.parentElement ||
+      disposed ||
+      card?.querySelector("[" + marker + "]")?.getAttribute(marker) !== identity
+    )
+      return;
+    const ticket = ++sequence;
+    if (active?.identity === identity && !active.closing) {
+      active.focus();
+      return;
+    }
+    try {
+      const id = libraryID(source);
+      if (!id) throw new Error("Library unavailable");
+      const item = native
+        ? await lookup(source)
+        : await Zotero.Items.getByLibraryAndKeyAsync(id, source.attachmentKey);
+      if (ticket !== sequence || disposed) return;
+      if (
+        !item ||
+        item.deleted ||
+        item.parentItem?.deleted ||
+        (!native &&
+          (!isMarkdownAttachment(item) || !(await item.getFilePathAsync())))
+      )
+        throw new Error("Note unavailable");
+      // A failed Markdown save keeps its live buffer and aborts the switch.
+      if (ticket !== sequence || disposed) return;
+      while (closeActive && ticket === sequence && !disposed)
+        await closeActive();
+      if (
+        ticket !== sequence ||
+        disposed ||
+        !iframe.isConnected ||
+        !iframe.parentElement
+      )
+        return;
+      if (item.deleted || item.parentItem?.deleted) return unavailable();
+      mount(board, source, identity, item);
+    } catch (error) {
+      if (ticket !== sequence || disposed) return;
+      Zotero.logError(error as Error);
+      if (!active?.closing) unavailable();
+    }
+  }
 
-    closeActive?.();
-    const editor = doc.createXULElement(
-      "note-editor",
-    ) as unknown as NativeEditor;
-    let frame = 0;
+  function mount(
+    board: Document,
+    source: PanelSource,
+    identity: string,
+    item: Zotero.Item,
+  ) {
+    const native = "noteKey" in source;
+    const library = Zotero.Libraries.get(item.libraryID);
+    const writable = !!(
+      editable &&
+      item.isEditable() &&
+      library &&
+      library.editable
+    );
+    const title =
+      (native ? item.getNoteTitle() : item.getField("title")) ||
+      (native ? "Zotero" : "Markdown");
+    const { panel, body, status } = mountNotePanel(
+      iframe,
+      title,
+      labels?.close ?? "Close",
+      dismiss,
+    );
+    let editor: NativeEditor | undefined;
+    let sidebar: ReturnType<typeof createMarkdownSidebar> | undefined;
     let inner: Window | null = null;
-    let closed = false;
     let timer = 0;
-    const escape = (event: KeyboardEvent) => {
+    const session: PanelSession = {
+      identity,
+      item,
+      writable,
+      focus: () => {},
+      close: finish,
+    };
+    active = session;
+    closeActive = finish;
+
+    function dismiss() {
+      if (active !== session) return;
+      void close().then(
+        () => {
+          if (!active && !disposed) iframe.focus();
+        },
+        () => {},
+      );
+    }
+    function escape(event: KeyboardEvent) {
       if (event.key !== "Escape" || event.defaultPrevented || event.isComposing)
         return;
       event.preventDefault();
       event.stopPropagation();
-      close();
-      iframe.focus();
-    };
-    const outside = (event: MouseEvent) => {
-      const target = event.target as Element;
-      if (
-        card.contains(target) ||
-        target.closest?.(".react-flow__resize-control")
-      )
-        return;
-      close();
-    };
-    function close() {
-      if (closed) return;
-      closed = true;
-      if (closeActive === close) closeActive = undefined;
-      if (active?.close === close) active = undefined;
+      dismiss();
+    }
+    function teardown() {
+      if (active !== session) return;
+      if (closeActive === finish) closeActive = undefined;
+      active = undefined;
       win.clearTimeout(timer);
-      win.cancelAnimationFrame(frame);
-      board?.removeEventListener("click", outside, true);
-      board?.removeEventListener("keydown", escape, true);
+      board.removeEventListener("keydown", escape);
+      panel.removeEventListener("keydown", escape);
       inner?.removeEventListener("keydown", escape);
-      win.removeEventListener("unload", close);
-      // Zotero's destroy -> EditorInstance.uninit already calls saveSync.
-      // Run it once while the editor still owns the iframe and undo controller.
       try {
-        if (editor.isConnected) editor.destroy();
-      } catch (error) {
-        Zotero.logError(error as Error);
-        unavailable();
+        // Zotero flushes the final transaction synchronously on destroy.
+        if (editor?.isConnected) editor.destroy();
       } finally {
-        editor.remove();
+        void sidebar?.destroy();
+        panel.remove();
       }
     }
-    closeActive = close;
-    active = { identity, close };
-    board.addEventListener("click", outside, true);
-    board.addEventListener("keydown", escape, true);
-    win.addEventListener("unload", close, { once: true });
-    let last = "";
-    const track = () => {
-      if (closed) return;
-      if (
-        !matches() ||
-        !editor.isConnected ||
-        !iframe.isConnected ||
-        !iframe.clientWidth ||
-        !iframe.clientHeight
-      )
-        return close();
-      // React Flow applies transforms outside the node. Use its painted rect,
-      // leaving a narrow rim for the drag and resize handles.
-      const rect = card.getBoundingClientRect();
-      const margin = Math.min(5, rect.width / 8, rect.height / 8);
-      const width = rect.width - 2 * margin;
-      const height = rect.height - 2 * margin;
-      // Avoid clipping Zotero's toolbar at low zoom or on a small text card.
-      const scale = Math.max(0.01, Math.min(1, width / 320, height / 180));
-      const geometry = [rect.left, rect.top, rect.width, rect.height].join(",");
-      if (geometry !== last) {
-        last = geometry;
-        Object.assign(editor.style, {
-          left: iframe.offsetLeft + rect.left + margin + "px",
-          top: iframe.offsetTop + rect.top + margin + "px",
-          transformOrigin: "top left",
-          transform: "scale(" + scale + ")",
-          width: width / scale + "px",
-          height: height / scale + "px",
-        });
-      }
-      frame = win.requestAnimationFrame(track);
-    };
-    const fail = (error?: unknown) => {
-      if (closed) return;
-      close();
+    function finish(): Promise<void> {
+      if (session.closing) return session.closing;
+      session.closing = (async () => {
+        if (sidebar) {
+          panel.inert = true;
+          await sidebar.closeItemSession(session.item.id);
+        }
+        teardown();
+        if (!native && !disposed) changed(source);
+      })().catch((error) => {
+        panel.inert = false;
+        session.closing = undefined;
+        Zotero.logError(error);
+        status.textContent = labels?.noteEditFailed ?? "Save failed";
+        if (disposed) teardown();
+        throw error;
+      });
+      return session.closing;
+    }
+    function fail(error?: unknown) {
+      if (active !== session || session.closing) return;
       if (error) Zotero.logError(error as Error);
+      teardown();
       unavailable();
-    };
+    }
+    board.addEventListener("keydown", escape);
+    panel.addEventListener("keydown", escape);
     timer = win.setTimeout(fail, 15000);
-    void lookup(source)
-      .then((item) => {
-        if (closed || disposed || !matches()) return close();
-        if (!item) return fail();
-        if (active?.close !== close) return close();
-        active.item = item;
-        editor.className = "zmd-native-note-editor";
-        editor.setAttribute("notitle", "true");
-        Object.assign(editor.style, {
-          position: "absolute",
-          display: "flex",
-          flexDirection: "column",
-          minWidth: "0",
-          minHeight: "0",
-          overflow: "hidden",
-          zIndex: "1",
-          background: "var(--material-background, Canvas)",
-        });
-        root.appendChild(editor);
-        track();
-        if (closed) return;
-        const library = Zotero.Libraries.get(item.libraryID);
-        editor.mode =
-          editable && item.isEditable() && library && library.editable
-            ? "edit"
-            : "view";
-        active.writable = editor.mode === "edit";
-        editor.viewMode = "library";
-        editor.returnHandler = close;
-        editor.onInit(() => {
-          if (closed) return;
-          const instance = editor.getCurrentInstance();
+    function ready(content: Window | null, focus: () => void) {
+      if (active !== session || session.closing) return;
+      win.clearTimeout(timer);
+      inner = content;
+      inner?.addEventListener("keydown", escape);
+      session.focus = focus;
+      if (!writable)
+        status.textContent = labels?.noteEditReadOnly ?? "Read only";
+      focus();
+    }
+    try {
+      if (native) {
+        const element = doc.createXULElement(
+          "note-editor",
+        ) as unknown as NativeEditor;
+        editor = element;
+        element.className = "zmd-native-note-editor";
+        element.setAttribute("notitle", "true");
+        body.appendChild(element);
+        element.mode = writable ? "edit" : "view";
+        element.viewMode = "library";
+        element.returnHandler = dismiss;
+        element.onInit(() => {
+          if (active !== session) return;
+          const instance = element.getCurrentInstance();
           if (!instance) return fail();
           void instance._initPromise
-            .then(() => {
-              if (closed || !matches()) return close();
-              win.clearTimeout(timer);
-              inner =
-                editor.querySelector<HTMLIFrameElement>("iframe")
-                  ?.contentWindow ?? null;
-              inner?.addEventListener("keydown", escape);
-              return editor.focus();
-            })
+            .then(() =>
+              ready(
+                element.querySelector<HTMLIFrameElement>("iframe")
+                  ?.contentWindow ?? null,
+                () => void Promise.resolve(element.focus()).catch(fail),
+              ),
+            )
             .catch(fail);
         });
-        editor.item = item;
-      })
-      .catch(fail);
+        element.item = item;
+      } else {
+        sidebar = createMarkdownSidebar(
+          win as unknown as _ZoteroTypes.MainWindow,
+          body,
+        );
+        void sidebar
+          .openCard(body, item, writable, (summary) => {
+            if (active !== session || session.closing || !writable) return;
+            if (summary !== status.textContent) changed(source);
+            status.textContent = summary;
+          })
+          .then((markdown) => {
+            if (markdown)
+              ready(
+                (markdown.view.contentDOM as HTMLIFrameElement).contentWindow,
+                () => markdown.focus(),
+              );
+          })
+          .catch(fail);
+      }
+    } catch (error) {
+      fail(error);
+    }
   }
+
   function reset() {
-    active?.close();
+    void close().catch(() => {});
     watched.clear();
     thumbnails.clear();
   }
   return {
     open,
     reset,
-    close: () => active?.close(),
+    close,
     async preview(source: NoteSource) {
       const item = await lookup(source);
       if (!item) return null;

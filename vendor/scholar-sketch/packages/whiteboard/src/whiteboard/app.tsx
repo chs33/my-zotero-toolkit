@@ -123,6 +123,7 @@ import {
   type CanvasNode,
   type CanvasNodeKind,
   type AnnotationListSource,
+  type AttachmentSource,
   type NoteSource,
 } from "../model/academic";
 import { createBasicNode } from "../model/basic";
@@ -656,7 +657,10 @@ export interface WhiteboardAppProps {
     attachmentID?: number;
     pdfPage?: number;
   }) => void;
-  onOpenNativeNote?: (nodeId: string, source: NoteSource) => void;
+  onOpenNotePanel?: (
+    nodeId: string,
+    source: NoteSource | AttachmentSource,
+  ) => void;
   onCardAction?: (action: CanvasCardAction) => void;
   getFileStore?: () => StoreCanvasFile | undefined;
   onOpenFile?: (payload: { nodeId: string; attachmentId?: string }) => void;
@@ -1328,7 +1332,7 @@ export function WhiteboardApp(props: WhiteboardAppProps): ReactElement {
     value: string;
   } | null>(null);
   const editingRef = useRef(editing);
-  const noteEditors = useNoteEditorPins();
+  const noteEditors = useNoteEditorPins(props.onOpenNotePanel);
   const [minimap, setMinimap] = useState(readMinimapPreference);
   const [presentation, setPresentation] = useState<PresentationFrame[] | null>(
     null,
@@ -3377,7 +3381,7 @@ export function WhiteboardApp(props: WhiteboardAppProps): ReactElement {
       setMenu(null);
       setDetailsTarget(null);
       setEditingEdge(null);
-      propsRef.current.onOpenNativeNote?.(nodeId, model.source);
+      propsRef.current.onOpenNotePanel?.(nodeId, model.source);
       return;
     }
     const transition = beginNodeEditing(nodesRef.current, nodeId);
@@ -6086,6 +6090,20 @@ export function WhiteboardApp(props: WhiteboardAppProps): ReactElement {
                 setDetailsTarget(null);
                 return;
               }
+            }
+            const model = node.data.model;
+            if (
+              model.kind === "attachment" &&
+              model.data.source &&
+              props.onOpenNotePanel &&
+              (event.target as Element)
+                .closest(".react-flow__node")
+                ?.querySelector("[data-markdown-note]")
+            ) {
+              setMenu(null);
+              setDetailsTarget(null);
+              props.onOpenNotePanel(node.id, model.data.source);
+              return;
             }
             if (
               isLibraryKind(kind) ||

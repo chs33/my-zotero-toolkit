@@ -203,33 +203,21 @@ describe("Scholar Sketch in MyToolkit", function () {
       await host().getCurrentInstance()._initPromise;
       assert.equal(host().item.id, notes[0].id);
       assert.equal(host().mode, "edit");
-      const rect = cards()[0]
-        .closest(".react-flow__node")!
-        .getBoundingClientRect();
-      assert.closeTo(
-        host().getBoundingClientRect().left,
-        frame.getBoundingClientRect().left + rect.left + 5,
-        2,
+      const panel = host().closest(".zmd-board-note-panel");
+      assert.equal(panel.parentElement, frame.parentElement);
+      assert.isAtLeast(
+        panel.getBoundingClientRect().left,
+        frame.getBoundingClientRect().right - 1,
       );
       const card = cards()[0].closest<HTMLElement>(".react-flow__node")!;
       const originalStyle = card.style.cssText;
+      const width = host().getBoundingClientRect().width;
+      assert.isAbove(width, 80);
       card.style.transform += " translate(11px, 8px) scale(0.8)";
       card.style.width = "320px";
-      await until(
-        () =>
-          Math.abs(
-            host().getBoundingClientRect().width -
-              card.getBoundingClientRect().width +
-              10,
-          ) < 2 &&
-          Math.abs(
-            host().getBoundingClientRect().left -
-              frame.getBoundingClientRect().left -
-              card.getBoundingClientRect().left -
-              5,
-          ) < 2,
-        "overlay did not follow the node",
-      );
+      doc.querySelector<HTMLElement>(".react-flow__pane")?.click();
+      await Zotero.Promise.delay(100);
+      assert.equal(host().getBoundingClientRect().width, width);
       card.style.cssText = originalStyle;
       const editorDoc = host().querySelector("iframe").contentDocument;
       const body = editorDoc.querySelector(".ProseMirror");
@@ -456,7 +444,11 @@ describe("Scholar Sketch in MyToolkit", function () {
       } finally {
         await markdown.closeTab(tabID);
       }
-      const file = await canvas.fromItems([note.itemID]);
+      const native = new Zotero.Item("note");
+      native.setNote("<p>Switch target</p>");
+      await native.saveTx();
+      created.push(native.id);
+      const file = await canvas.fromItems([note.itemID, native.id]);
       file.nodes[0].height = 240;
       const board = await canvas.create({ canvas: file });
       created.push(board.itemID);
@@ -474,9 +466,86 @@ describe("Scholar Sketch in MyToolkit", function () {
           `.zmd-whiteboard-iframe[src*="channel=${boardTab}"]`,
           ".zmd-board-note-preview",
         );
-        await checkNoteScrollbar(
-          frame.contentDocument!.querySelector(".zmd-board-note-preview")!,
+        const preview = frame.contentDocument!.querySelector<HTMLElement>(
+          ".zmd-board-note-preview",
+        )!;
+        await checkNoteScrollbar(preview);
+        const win = Zotero.getMainWindow();
+        const bounds = preview.getBoundingClientRect();
+        preview.dispatchEvent(
+          new win.MouseEvent("dblclick", {
+            bubbles: true,
+            clientX: bounds.left + 24,
+            clientY: bounds.top + 18,
+          }),
         );
+        const root = frame.parentElement!;
+        const panel = () =>
+          root.querySelector<HTMLElement>(".zmd-board-note-panel");
+        const editor = () =>
+          panel()?.querySelector<HTMLIFrameElement>(".zmd-codemirror-iframe")
+            ?.contentDocument;
+        await until(
+          () =>
+            editor()
+              ?.querySelector(".cm-content")
+              ?.textContent?.includes("Hello"),
+          "Markdown panel missing",
+        );
+        const contentDOM = editor()!.querySelector<HTMLElement>(".cm-content")!;
+        contentDOM.focus();
+        editor()!
+          .getSelection()!
+          .collapse(contentDOM.querySelector(".cm-line")!, 0);
+        editor()!.execCommand("insertText", false, "Panel edit ");
+        await until(
+          () => contentDOM.textContent?.includes("Panel edit"),
+          "CodeMirror did not receive input",
+        );
+        const target =
+          frame.contentDocument!.querySelector<HTMLElement>(
+            "[data-native-note]",
+          )!;
+        const rect = target.getBoundingClientRect();
+        target.dispatchEvent(
+          new win.MouseEvent("dblclick", {
+            bubbles: true,
+            clientX: rect.left + 24,
+            clientY: rect.top + 18,
+          }),
+        );
+        await until(
+          () =>
+            panel()
+              ?.querySelector<any>(".zmd-native-note-editor")
+              ?.getCurrentInstance?.(),
+          "Markdown to Zotero switch failed",
+        );
+        assert.lengthOf(root.querySelectorAll(".zmd-board-note-panel"), 1);
+        assert.notExists(editor());
+        await until(
+          () => preview.textContent?.includes("Panel edit"),
+          "Markdown preview did not refresh",
+        );
+        assert.include(
+          (await markdown.read(note.itemID)).content,
+          "Panel edit",
+        );
+        frame
+          .contentDocument!.querySelector<HTMLButtonElement>(
+            ".zmd-board-note-edit-start",
+          )!
+          .click();
+        await until(
+          () =>
+            editor()
+              ?.querySelector(".cm-content")
+              ?.textContent?.includes("Panel edit"),
+          "Edit note did not reopen the saved Markdown",
+        );
+        assert.notExists(root.querySelector(".zmd-native-note-editor"));
+        panel()!.querySelector<HTMLButtonElement>("header button")!.click();
+        await until(() => !panel(), "Markdown panel did not close");
       } finally {
         await tabs.close(boardTab);
       }
