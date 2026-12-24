@@ -114,6 +114,10 @@ describe("Scholar Sketch in MyToolkit", function () {
         ${html}
         <p><img data-attachment-key="${image.key}" width="32" height="32"></p></div>`);
       await notes[0].saveTx();
+      notes[1].setNote(
+        `<div data-schema-version="9"><p>Native sample 1</p><p><img data-attachment-key="${image.key}" alt="Unrelated image"></p></div>`,
+      );
+      await notes[1].saveTx();
       const file = await canvas.fromItems(notes.map((n) => n.id));
       assert.notInclude(JSON.stringify(file), "Native sample");
       const board = await canvas.create({ canvas: file });
@@ -133,6 +137,32 @@ describe("Scholar Sketch in MyToolkit", function () {
           cards()[0].textContent?.includes("Native sample 0"),
         "preview missing",
       );
+      const preview = cards()[0];
+      assert.equal(
+        preview.querySelector("strong")?.textContent,
+        "Native sample 0",
+      );
+      assert.include(
+        preview.querySelector("mark")?.textContent ?? "",
+        "Excerpt",
+      );
+      assert.exists(preview.querySelector(".native-citation"));
+      assert.notExists(
+        preview.querySelector(
+          "[data-annotation], [data-citation], [data-attachment-key]",
+        ),
+      );
+      const thumbnail = preview.querySelector("img");
+      assert.match(thumbnail?.src ?? "", /^data:image\/(png|webp);base64,/);
+      await until(
+        () => !!thumbnail?.naturalWidth,
+        "embedded thumbnail failed to load",
+      );
+      await until(
+        () => cards()[1]?.querySelector(".native-image-placeholder"),
+        "missing placeholder for unrelated attachment",
+      );
+      assert.notExists(cards()[1].querySelector("img"));
       const open = (i: number) =>
         cards()[i].dispatchEvent(
           new win.MouseEvent("dblclick", {
@@ -224,11 +254,11 @@ describe("Scholar Sketch in MyToolkit", function () {
         "live editor missed external change",
       );
       notes[0].setNote(
-        '<div data-schema-version="9"><p>External change</p></div>',
+        '<div data-schema-version="9"><h2>External change</h2></div>',
       );
       await notes[0].saveTx();
       await until(
-        () => cards()[0].textContent?.includes("External change"),
+        () => cards()[0].querySelector("h2")?.textContent === "External change",
         "external save not reflected",
       );
       assert.notInclude(
@@ -262,7 +292,11 @@ describe("Scholar Sketch in MyToolkit", function () {
     const win = Zotero.getMainWindow();
     const { canvas } = (Zotero as any).ScholarSketch.api;
     const original = new Zotero.Item("note");
-    original.setNote('<div data-schema-version="9"><p>From Zotero</p></div>');
+    original.setNote(`<div data-schema-version="9"><h1>From Zotero</h1>
+      <blockquote><p><em>Evidence</em></p></blockquote>
+      <ul><li><p>First result <code>n = 42</code></p></li></ul>
+      <p><span class="math">$x^2$</span> <a href="https://example.invalid/">Reference</a></p>
+      <p><img alt="Remote figure" src="https://example.invalid/image.png" onerror="alert(1)"></p></div>`);
     await original.saveTx();
     let tab: string | undefined;
     let boardID: number | undefined;
@@ -299,10 +333,28 @@ describe("Scholar Sketch in MyToolkit", function () {
             ?.textContent?.includes("From Zotero"),
         "live preview unavailable",
       );
+      const preview = doc.querySelector("[data-native-note]")!;
+      assert.equal(preview.querySelector("h1")?.textContent, "From Zotero");
+      assert.equal(
+        preview.querySelector("blockquote em")?.textContent,
+        "Evidence",
+      );
+      assert.equal(preview.querySelector("ul li code")?.textContent, "n = 42");
+      assert.exists(preview.querySelector("math"));
+      assert.notExists(preview.querySelector("[src], [href], [onerror]"));
       assert.include(
         doc.querySelector("[data-native-note] details")?.textContent ?? "",
         "Old local draft",
       );
+      original.setNote("<p><em>" + "x".repeat(8500) + "</em>End</p>");
+      await original.saveTx();
+      await until(
+        () => preview.querySelector("em")?.textContent?.startsWith("xxx"),
+        "long preview missing",
+      );
+      assert.isBelow(preview.querySelector("em")!.textContent!.length, 8000);
+      assert.include(preview.textContent ?? "", "…");
+      assert.include(original.getNote(), "End");
       const textCard = doc.querySelector<HTMLElement>(
         '.react-flow__node[data-id="sample-text"]',
       )!;

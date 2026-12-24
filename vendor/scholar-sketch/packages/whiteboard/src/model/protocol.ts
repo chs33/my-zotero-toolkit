@@ -1,3 +1,5 @@
+import { isNotePreview, type NotePreview } from "./native-preview";
+export { MAX_NOTE_PREVIEW_CHARS } from "./native-preview";
 import { isCanvasAgentPresence, type CanvasAgentPresence } from "./agent-view";
 import {
   isCanvasOperations,
@@ -402,8 +404,6 @@ export type AcademicSourceDescriptor =
   | { kind: "quote"; source: QuoteSource }
   | { kind: "attachment"; source: AttachmentSource };
 
-/** A card shows the start of a note; the host trims longer notes. */
-export const MAX_NOTE_PREVIEW_CHARS = 8000;
 /** Notes longer than this are edited in their own tab, not on a card. */
 export const MAX_NOTE_EDIT_CHARS = 200_000;
 
@@ -681,9 +681,8 @@ export type ParentToWhiteboardMessage = WhiteboardProtocolMessage &
         payload: { requestId: string; result: CanvasAssetReadResult };
       }
     | {
-        /** Preview only. Native notes return plain text, never editable Markdown. */
         type: "notePreviewResult";
-        payload: { requestId: string; markdown: string | null };
+        payload: { requestId: string; preview: NotePreview };
       }
     | { type: "nativeNoteChanged"; payload: { source: NoteSource } }
     | { type: "noteEditResult"; payload: NoteEditResult }
@@ -2593,11 +2592,9 @@ function validateParentToWhiteboardMessageForChannel(
     case "notePreviewResult":
       return (
         isPlainRecord(payload) &&
-        hasExactKeys(payload, ["requestId", "markdown"]) &&
+        hasExactKeys(payload, ["requestId", "preview"]) &&
         isNonEmptyString(payload.requestId) &&
-        (payload.markdown === null ||
-          (typeof payload.markdown === "string" &&
-            payload.markdown.length <= MAX_NOTE_PREVIEW_CHARS))
+        isNotePreview(payload.preview)
       );
     case "canvasAssetResult":
       return (

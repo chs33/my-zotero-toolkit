@@ -2,8 +2,7 @@ import {
   noteSourceIdentity,
   type NoteSource,
 } from "../../../packages/whiteboard/src/model/academic";
-import { MAX_NOTE_PREVIEW_CHARS } from "./protocol";
-import { noteHtmlToText } from "./source-gateway";
+import { readNativePreview } from "./native-preview";
 
 interface NativeEditor extends HTMLElement {
   mode: "edit" | "view";
@@ -49,6 +48,7 @@ export function createNativeNoteHost(
 ) {
   const doc = iframe.ownerDocument;
   const win = doc.defaultView!;
+  const thumbnails = new Map<string, string>();
   const watched = new Map<
     string,
     { source: NoteSource; id?: number; parentID?: number }
@@ -277,6 +277,7 @@ export function createNativeNoteHost(
   function reset() {
     active?.close();
     watched.clear();
+    thumbnails.clear();
   }
   return {
     open,
@@ -285,15 +286,8 @@ export function createNativeNoteHost(
     async preview(source: NoteSource) {
       const item = await lookup(source);
       if (!item) return null;
-      const utilities = Zotero.Utilities as typeof Zotero.Utilities & {
-        unescapeHTML(html: string): string;
-      };
-      // Never mount untrusted note HTML in the board or send it back to Zotero.
-      const html = item
-        .getNote()
-        .replace(/<img\b[^>]*>/gi, " 🖼 ")
-        .replace(/<br\s*\/?>|<\/(?:p|li|h[1-6])>/gi, "\n");
-      return noteHtmlToText(html, utilities).slice(0, MAX_NOTE_PREVIEW_CHARS);
+      const preview = await readNativePreview(item, doc, thumbnails);
+      return !disposed && usable(item, source) ? preview : null;
     },
     destroy() {
       disposed = true;

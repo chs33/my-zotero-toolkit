@@ -47,9 +47,13 @@ function encodeCanvas(canvas: HTMLCanvasElement): Promise<Blob | undefined> {
   });
 }
 
-function blobDataUrl(blob: Blob): Promise<string | undefined> {
+function blobDataUrl(
+  blob: Blob,
+  hostDocument?: Document,
+): Promise<string | undefined> {
   return new Promise((resolve) => {
-    const reader = new FileReader();
+    const Reader = hostDocument?.defaultView?.FileReader ?? FileReader;
+    const reader = new Reader();
     reader.onload = () =>
       resolve(typeof reader.result === "string" ? reader.result : undefined);
     reader.onerror = () => resolve(undefined);
@@ -77,7 +81,7 @@ function htmlElement<Tag extends "img" | "canvas">(
 
 async function makeImageThumbnail(
   url: string,
-  byteLength: number,
+  byteLength: number | undefined,
   hostDocument?: Document,
 ): Promise<BinaryThumbnail> {
   const image = hostDocument
@@ -109,7 +113,8 @@ async function makeImageThumbnail(
     const result: BinaryThumbnail = { width, height };
     if (
       !doc ||
-      (width <= IMAGE_THUMBNAIL_EDGE &&
+      (byteLength !== undefined &&
+        width <= IMAGE_THUMBNAIL_EDGE &&
         height <= IMAGE_THUMBNAIL_EDGE &&
         byteLength <= IMAGE_THUMBNAIL_BYTES)
     )
@@ -147,19 +152,26 @@ async function makeImageThumbnail(
 let thumbnailQueue: Promise<unknown> = Promise.resolve();
 
 /** SVG is deliberately excluded; keep its inert original bytes for export. */
-export function createImageThumbnail(dataUrl: string): Promise<ImageThumbnail> {
+export function createImageThumbnail(
+  dataUrl: string,
+  previewDocument?: Document,
+): Promise<ImageThumbnail> {
   if (!/^data:image\/(?:png|jpeg|gif|webp|avif|bmp);base64,/i.test(dataUrl)) {
     return Promise.resolve({});
   }
   const next = thumbnailQueue.then(async () => {
     const { width, height, blob } = await makeImageThumbnail(
       dataUrl,
-      (dataUrl.length - dataUrl.indexOf(",") - 1) * 0.75,
+      // Native note previews always re-encode, even for small originals.
+      previewDocument
+        ? undefined
+        : (dataUrl.length - dataUrl.indexOf(",") - 1) * 0.75,
+      previewDocument,
     );
     return {
       width,
       height,
-      ...(blob ? { image: await blobDataUrl(blob) } : {}),
+      ...(blob ? { image: await blobDataUrl(blob, previewDocument) } : {}),
     };
   });
   thumbnailQueue = next.catch(() => undefined);

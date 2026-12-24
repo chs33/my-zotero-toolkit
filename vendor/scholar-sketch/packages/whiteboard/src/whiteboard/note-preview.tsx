@@ -1,3 +1,4 @@
+import type { NotePreview } from "../model/native-preview";
 import {
   createContext,
   useCallback,
@@ -20,7 +21,7 @@ type PreviewSource = AttachmentSource | NoteSource;
 export type NotePreviewReader = (
   source: PreviewSource,
   afterSave?: Event,
-) => Promise<string | null>;
+) => Promise<NotePreview>;
 export const NotePreviewReaderContext = createContext<NotePreviewReader | null>(
   null,
 );
@@ -37,10 +38,10 @@ export function createNotePreviewClient(
   send: (requestId: string, source: PreviewSource) => void,
 ) {
   let next = 0;
-  const pending = new Map<string, (value: string | null) => void>();
+  const pending = new Map<string, (value: NotePreview) => void>();
   const reads = new Map<
     string,
-    { response: Promise<string | null>; afterSave?: Event }
+    { response: Promise<NotePreview>; afterSave?: Event }
   >();
   const read: NotePreviewReader = (source, afterSave) => {
     const key = noteSourceKey(source);
@@ -50,7 +51,7 @@ export function createNotePreviewClient(
     if (previous && (!afterSave || previous.afterSave === afterSave))
       return previous.response;
     const id = `note-preview-${++next}`;
-    const response = new Promise<string | null>((resolve) =>
+    const response = new Promise<NotePreview>((resolve) =>
       pending.set(id, resolve),
     );
     reads.set(key, { response, afterSave });
@@ -62,8 +63,8 @@ export function createNotePreviewClient(
   };
   return {
     read,
-    accept(requestId: string, markdown: string | null) {
-      pending.get(requestId)?.(markdown);
+    accept(requestId: string, preview: NotePreview) {
+      pending.get(requestId)?.(preview);
       pending.delete(requestId);
     },
     clear() {
@@ -101,13 +102,13 @@ export function isMarkdownCard(
 export function useNotePreview(
   source: PreviewSource | undefined,
   enabled: boolean,
-): string | null | undefined {
+): NotePreview | undefined {
   const read = useContext(NotePreviewReaderContext);
   const key = source ? noteSourceKey(source) : "";
-  const [state, setState] = useState<{ key: string; value: string | null }>();
+  const [state, setState] = useState<{ key: string; value: NotePreview }>();
   useEffect(() => {
     if (!source || !enabled || !read) return;
-    let latest: Promise<string | null> | undefined;
+    let latest: Promise<NotePreview> | undefined;
     const load = (event?: Event) => {
       const change = event instanceof window.CustomEvent ? event : undefined;
       if (change && change.detail !== key) return;

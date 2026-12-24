@@ -36,8 +36,10 @@ original in Zotero’s note editor. Press **Escape** or click elsewhere to retur
 to the board. Zotero handles saving, rich formatting, embedded images, citations,
 and PDF annotations. Read-only notes open in view mode.
 
-The board stores a reference. Its text preview refreshes on Zotero item changes,
-including sync updates. Double-click to see the full formatting and images.
+The board stores a reference. Cards preview headings, lists, emphasis, quotes,
+tables, math, highlights, citations, and up to four local embedded images.
+Previews refresh on Zotero item changes, including sync updates. Double-click
+for the complete note. Previews do not load images from external sites.
 Older cards keep a collapsible **Earlier canvas copy** for recovering edits made
 before live editing. After reviewing it, use **Discard earlier canvas copy** in
 the card properties to remove it. This leaves the Zotero note unchanged.

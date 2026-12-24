@@ -2999,6 +2999,60 @@ html[data-theme="dark"] .zmd-board-pdf-page,
   margin-block-end: 0;
 }
 
+.zmd-board-native-preview {
+  font-size: 14px;
+  line-height: 1.55;
+}
+.zmd-board-native-preview :is(p, li) {
+  white-space: pre-wrap;
+}
+.zmd-board-native-preview li > p:only-child {
+  margin: 0;
+}
+.zmd-board-native-preview blockquote {
+  border-inline-start: 3px solid var(--zmd-board-accent, #2563eb);
+  padding: 0.4em 0.75em;
+  background: var(--zmd-card-wash);
+  border-radius: 0 4px 4px 0;
+}
+.zmd-board-native-preview mark {
+  color: inherit;
+  border-radius: 0.18em;
+  box-decoration-break: clone;
+}
+.zmd-board-native-preview :is(u, .native-link) {
+  text-decoration-line: underline;
+  text-underline-offset: 0.15em;
+  text-decoration-thickness: 0.1em;
+}
+.zmd-board-native-preview :is(.native-link, .native-citation) {
+  color: color-mix(in srgb, var(--zmd-board-accent, #2563eb) 65%, currentColor);
+}
+.zmd-board-native-preview .native-citation {
+  font-size: 0.93em;
+  font-weight: 500;
+}
+.zmd-board-native-preview img {
+  height: auto;
+  vertical-align: middle;
+  border-radius: 4px;
+}
+.zmd-board-native-preview .native-image-placeholder {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  padding: 0.3em;
+  border: 1px dashed var(--zmd-card-rule);
+  border-radius: 4px;
+}
+.zmd-board-native-preview details {
+  margin-top: 0.8em;
+  padding-top: 0.5em;
+  border-top: 1px solid var(--zmd-card-rule);
+  font-size: 0.9em;
+  white-space: pre-wrap;
+}
+
 /* Batch forms have their own layout; generic option menus are full-width lists. */
 .zmd-board-batch-style {
   padding: 2px;

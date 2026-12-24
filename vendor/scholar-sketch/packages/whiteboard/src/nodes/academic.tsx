@@ -1,3 +1,4 @@
+import { NativePreview } from "./native-preview";
 import { useNotePreview } from "../whiteboard/note-preview";
 import { AnnotationTypeIcon } from "../chrome/AnnotationTypeIcon";
 import { IconOpen, IconZotero } from "../whiteboard/icons";
@@ -510,14 +511,19 @@ function AcademicTextNode({ data, selected }: NodeProps<CanvasFlowNode>) {
     >
       {native ? (
         <div
-          className="zmd-board-card-content nowheel"
+          className="zmd-board-card-content zmd-board-card-markdown zmd-board-native-preview nowheel"
           data-native-note={noteSourceIdentity(native)}
-          style={{
-            ...nodeTextStyle(model.style ?? {}),
-            whiteSpace: "pre-wrap",
-            overflow: "auto",
-          }}
+          style={nodeTextStyle(model.style ?? {})}
         >
+          {preview === undefined ? (
+            "…"
+          ) : preview === null ? (
+            labels.sourceMissing
+          ) : Array.isArray(preview) && preview.length ? (
+            <NativePreview parts={preview} />
+          ) : (
+            labels.emptyNote
+          )}
           {model.content && (
             <details
               className="nodrag nopan"
@@ -527,11 +533,6 @@ function AcademicTextNode({ data, selected }: NodeProps<CanvasFlowNode>) {
               <div style={{ userSelect: "text" }}>{model.content}</div>
             </details>
           )}
-          {preview === undefined
-            ? "…"
-            : preview === null
-              ? labels.sourceMissing
-              : preview || labels.emptyNote}
         </div>
       ) : model.content === "" ? (
         <p className="zmd-board-card-content is-placeholder">

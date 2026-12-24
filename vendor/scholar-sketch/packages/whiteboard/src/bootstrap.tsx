@@ -184,7 +184,7 @@ function handleParentMessage(data: ParentToWhiteboardMessage) {
       );
       break;
     case "notePreviewResult":
-      notePreviews.accept(data.payload.requestId, data.payload.markdown);
+      notePreviews.accept(data.payload.requestId, data.payload.preview);
       break;
     case "noteEditResult":
       noteEdits.accept(data.payload);

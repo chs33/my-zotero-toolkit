@@ -1,3 +1,4 @@
+import type { NotePreview } from "../../../packages/whiteboard/src/model/native-preview";
 import { createNativeNoteHost } from "./native-note";
 import type { CanvasAgentPresence } from "../../../packages/whiteboard/src/model/agent-view";
 import type {
@@ -762,12 +763,12 @@ export function createWhiteboardEditor(
       case "readNotePreview": {
         const { requestId, source } = data.payload;
         const requestedEpoch = epoch;
-        const reply = (markdown: string | null) => {
+        const reply = (preview: NotePreview) => {
           if (!destroyed && requestedEpoch === epoch)
             post({
               source: WHITEBOARD_MESSAGE_SOURCE,
               type: "notePreviewResult",
-              payload: { requestId, markdown },
+              payload: { requestId, preview },
             });
         };
         if ("noteKey" in source)
