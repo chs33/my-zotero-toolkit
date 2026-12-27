@@ -76,6 +76,16 @@ export function parseReaderDocumentLink(value: string) {
   return reference ? { reference, ...fields } : null;
 }
 
+/** Plain clipboard links have encoded delimiters. A final period can belong to the quote. */
+export function barePassageAt(text: string, start: number): string | undefined {
+  if (!text.startsWith("zotero://", start) ||
+      (start && !/[\s(<\[{“‘"']/.test(text[start - 1]))) return;
+  const raw = /^[^\s<>"'`()[\]{}“”‘’]+/u.exec(text.slice(start))?.[0];
+  if (!raw) return;
+  const href = raw.replace(/[,;:!]+$/, "");
+  return parsePassage(href) ? href : undefined;
+}
+
 export function readerLinkReference(href: string) {
   return parseReaderDocumentLink(href)?.reference;
 }

@@ -1,4 +1,5 @@
 import MarkdownIt from "markdown-it";
+import { diagramImageStyle, svgDiagram } from "./svg-diagram";
 import { configureMath } from "./math";
 import { footnote } from "@mdit/plugin-footnote";
 import {
@@ -7,7 +8,7 @@ import {
   stripFrontmatter,
 } from "./frontmatter";
 import { highlightFencedCode } from "./code-highlight";
-import { parseDocumentLink, readerLinkReference } from "./document-link-shared";
+import { barePassageAt, parseDocumentLink, parseReaderDocumentLink, readerLinkReference } from "./document-link-shared";
 import {
   parseNoteLink,
   noteHeadingPosition,
@@ -53,6 +54,14 @@ const md = new MarkdownItCtor({
   breaks: true,
   highlight(source, info) {
     return highlightFencedCode(source, info) || "";
+  },
+});
+
+md.linkify.add("zotero:", {
+  validate(text, pos) {
+    const schemeLength = "zotero:".length;
+    const href = barePassageAt(text, pos - schemeLength);
+    return href ? href.length - schemeLength : 0;
   },
 });
 
@@ -164,6 +173,12 @@ const defaultFence = md.renderer.rules.fence!;
 md.renderer.rules.fence = (tokens, index, options, env, self) => {
   const token = tokens[index];
   const language = token.info.trim().toLowerCase();
+  if (language === "svg") {
+    const image = svgDiagram(token.content);
+    if (image) {
+      return `<img data-zmd-diagram="" style="${diagramImageStyle}" src="${escapeHtml(image.src)}" alt="${escapeHtml(image.alt)}">\n`;
+    }
+  }
   if (language !== "mermaid") {
     return defaultFence(tokens, index, options, env, self);
   }
@@ -300,7 +315,10 @@ const defaultLinkOpen =
   ((tokens, idx, options, _env, self) =>
     self.renderToken(tokens, idx, options));
 md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
-  tokens[idx].attrJoin("rel", "noopener noreferrer");
+  const token = tokens[idx];
+  const link = parseReaderDocumentLink(token.attrGet("href") ?? "");
+  if (link?.quote) token.attrSet("title", link.quote);
+  token.attrJoin("rel", "noopener noreferrer");
   return defaultLinkOpen(tokens, idx, options, env, self);
 };
 

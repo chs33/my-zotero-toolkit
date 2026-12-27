@@ -1,3 +1,4 @@
+import { fencedCodeLineKindsFromLines } from "../../editor/live-preview/structure";
 import { frontmatterBounds } from "./note-lines";
 
 /**
@@ -68,7 +69,10 @@ export function parseFrontmatter(source: string): {
 /** Return the first level-one Markdown heading outside frontmatter. */
 export function extractFirstHeadingTitle(source: string): string | null {
   const { body } = stripFrontmatter(source);
-  for (const line of body.split(/\r?\n/)) {
+  const lines = body.split(/\r?\n/);
+  const fenced = fencedCodeLineKindsFromLines(lines);
+  for (const [index, line] of lines.entries()) {
+    if (fenced[index]) continue;
     const match = line.match(/^\s{0,3}#(?!#)\s+(.+?)\s*#*\s*$/);
     if (match) {
       const title = match[1].trim();

@@ -6,6 +6,7 @@ import {
 } from "@codemirror/language";
 import type { EditorView } from "@codemirror/view";
 import MarkdownIt from "markdown-it";
+import { parseReaderDocumentLink } from "../modules/markdown/document-link-shared";
 import { paperLinkAt } from "./paper-citations";
 import { parseInlineL2 } from "./live-preview/inline";
 
@@ -118,18 +119,19 @@ export function linkRangeAt(
 
   const paper = paperLinkAt(state, position);
   if (paper) return paper;
-  const wiki = parseInlineL2(line.text).find(
+  const inline = parseInlineL2(line.text).find(
     (range) =>
       range.kind === "link" &&
-      range.href?.startsWith("[[") &&
+      (range.href?.startsWith("[[") ||
+        (range.href?.startsWith("zotero:") && range.from === range.linkSource?.from)) &&
       position - line.from >= range.from &&
       position - line.from < range.to,
   );
-  if (wiki?.href)
+  if (inline?.href)
     return {
-      href: wiki.href,
-      from: line.from + wiki.from,
-      to: line.from + wiki.to,
+      href: inline.href,
+      from: line.from + inline.from,
+      to: line.from + inline.to,
     };
 
   if (link) {
@@ -183,16 +185,45 @@ export function linkRangeAt(
   };
 }
 
+// CodeMirror can replace the entire link DOM on mouse down when the line
+// reveals its syntax. Track the release on the document, allowing text drags.
+function onPassageRelease(
+  down: MouseEvent,
+  view: EditorView,
+  follow: () => void,
+) {
+  const doc = view.dom.ownerDocument;
+  const source = view.state.doc;
+  const cancel = () => {
+    doc.removeEventListener("mouseup", release, true);
+    doc.removeEventListener("mousedown", cancel, true);
+    doc.defaultView?.removeEventListener("blur", cancel);
+  };
+  const release = (up: MouseEvent) => {
+    cancel();
+    if (up.button || up.shiftKey || up.altKey || up.metaKey || up.ctrlKey ||
+        view.state.doc !== source || !view.dom.isConnected ||
+        !view.state.selection.main.empty ||
+        Math.hypot(up.clientX - down.clientX, up.clientY - down.clientY) > 4) return;
+    follow();
+  };
+  doc.addEventListener("mouseup", release, true);
+  doc.addEventListener("mousedown", cancel, true);
+  doc.defaultView?.addEventListener("blur", cancel);
+}
+
 /** Capture the source position before selection reveals hidden Markdown marks. */
 export function openEditorLink(
   event: MouseEvent,
   view: EditorView,
   open: (href: string) => void,
 ): boolean {
-  if (event.button !== 0 || (!event.ctrlKey && !event.metaKey)) return false;
+  if (event.button !== 0) return false;
+  const modified = event.ctrlKey || event.metaKey;
   const rendered = (event.target as Element | null)?.closest?.(
     "[data-zmd-link]",
   );
+  if (!modified && (!rendered || event.shiftKey || event.altKey)) return false;
   let position: number | null;
   try {
     position =
@@ -205,6 +236,12 @@ export function openEditorLink(
   if (position === null) return false;
   const href = linkTargetAt(view.state, position);
   if (!href) return false;
+  if (!modified) {
+    if (parseReaderDocumentLink(href)) {
+      onPassageRelease(event, view, () => open(href));
+    }
+    return false;
+  }
   open(href);
   event.preventDefault();
   return true;

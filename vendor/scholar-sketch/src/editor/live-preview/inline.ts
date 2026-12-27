@@ -1,3 +1,4 @@
+import { barePassageAt } from "../../modules/markdown/document-link-shared";
 import type { InlineRange } from "./types";
 import { parseNoteLink } from "../../modules/markdown/note-links";
 import { parseMathRanges } from "./math-syntax";
@@ -95,6 +96,16 @@ function parseInline(
           i = close + 2;
           continue;
         }
+      }
+    }
+
+    if (opts.link && ch === "z") {
+      const href = barePassageAt(line, i);
+      if (href) {
+        const linkSource = { from: i, to: i + href.length };
+        out.push({ ...linkSource, linkSource, kind: "link", href });
+        i = linkSource.to;
+        continue;
       }
     }
 

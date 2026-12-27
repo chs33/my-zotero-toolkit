@@ -444,7 +444,7 @@ export function hydratePreviewImages(
 ): void {
   for (const image of host.querySelectorAll("img")) {
     // Diagrams are generated SVG data URLs, not attachment references.
-    if (image.closest("[data-zmd-mermaid]")) continue;
+    if (image.closest("[data-zmd-mermaid], [data-zmd-diagram]")) continue;
     const source = image.getAttribute("src") || "";
     if (!assetReferenceCandidates(source).length) continue;
     const resolved = imageAssetFromMap(source, assets);

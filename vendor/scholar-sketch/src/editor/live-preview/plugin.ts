@@ -1331,7 +1331,7 @@ export function buildMermaidDecorations(state: EditorState): DecorationSet {
     decorations.push(
       Decoration.replace({
         widget: new MermaidWidget(
-          { from, to },
+          { from, to, language: original.language },
           source,
           sourceFrom,
           theme,

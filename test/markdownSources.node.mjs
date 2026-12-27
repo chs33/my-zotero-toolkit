@@ -185,3 +185,40 @@ test("reader and Markdown copy commands use identical canonical targets, with fu
     Object.assign(globalThis, saved);
   }
 });
+
+test("plain clipboard targets work in Live and preview without changing quoted punctuation", () => {
+  const { parseInlineL2 } = load("../../editor/live-preview/inline");
+  for (const href of [text + "?quote=This%20is%20P%26L.", pdf + "?page=2&quote=I%27m%20here."]) {
+    const line = "See " + href;
+    assert.equal(parseInlineL2(line).find(x => x.kind === "link")?.href, href);
+    const html = renderMarkdownCore(line);
+    assert.equal(/<a href="([^"]+)"/.exec(html)?.[1].replaceAll("&amp;", "&"), href);
+    assert.doesNotMatch(renderMarkdownCore("`" + line + "`"), /<a /);
+    assert.equal(parseInlineL2("`" + line + "`").some(x => x.kind === "link"), false);
+    assert.doesNotMatch(renderMarkdownCore(line + "&quote=twice"), /<a /);
+    assert.equal(renderMarkdownCore("[link](" + href + ")").match(/<a /g).length, 1);
+  }
+});
+
+test("ignore prompt headings and keep following text and links out of code", () => {
+  const { documentTitleCore } = load("preview-render-core");
+  const prompt = "Intro\n\n```markdown\n# Embedded\n" + "text\n\n".repeat(1800) + "End\n```\n\nAfter [source](" + text + "?quote=end)";
+  assert.equal(documentTitleCore(prompt, "Actual title"), "Actual title");
+  assert.equal(documentTitleCore(prompt + "\n\n# Real heading"), "Real heading");
+  assert.match(renderMarkdownCore(prompt), /End\n<\/code><\/pre>\s*<p>After <a href=/);
+});
+
+test("only sanitized Agent diagrams are rendered as static SVG images", () => {
+  const diagram = '```svg\n<svg viewBox="0 0 360 218" onload="bad()"><title>A &amp; B</title>' +
+    '<path d="M0 0 H1" stroke="accent"/><text fill="ink">A &lt; B</text>' +
+    '<script>bad()</script><image href="https://example.com/pixel"/><foreignObject>active</foreignObject></svg>\n```';
+  const html = renderMarkdownCore(diagram);
+  const src = /src="data:image\/svg\+xml;charset=utf-8,([^"]+)"/.exec(html)?.[1];
+  assert.ok(src);
+  const xml = decodeURIComponent(src);
+  assert.match(xml, /stroke="#3b5bdb"/);
+  assert.match(xml, /A &lt; B/);
+  assert.doesNotMatch(xml, /onload|bad\(\)|script|image|foreignObject|example\.com/);
+  assert.match(renderMarkdownCore("```svg\n<svg><script>bad()</script></svg>\n```"), /<pre>/);
+  assert.doesNotMatch(renderMarkdownCore("![bad](data:image/svg+xml,bad)"), /<img /);
+});
