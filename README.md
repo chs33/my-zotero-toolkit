@@ -28,6 +28,33 @@ active at startup. Both use the same Scholar Sketch preferences and data.
   local MCP connections. On Zotero 10 the MCP endpoint uses Zotero's local
   HTTP server. Access requires a grant.
 
+### Opening a source from a Markdown answer
+
+In [Zotero Agent](https://github.com/chs33/zotero-mcp/blob/main/docs/chat-plugin.md#markdown-notes-and-citations),
+choose **Save as Markdown** and then **Open**. A paper chat saves a stored
+attachment under the paper. A library chat creates a standalone file.
+**Save as note** continues to create a native Zotero note. Click a citation
+in reading mode or use **Cmd-click** on macOS or **Ctrl-click** on Windows and
+Linux while editing. MyToolkit also handles quote links from external apps,
+ordinary hyperlinks in Zotero notes and Agent chat. A unique match flashes in
+the PDF, EPUB, HTML snapshot or Markdown attachment without adding an annotation.
+Missing and ambiguous quotes leave the passage unmarked.
+
+To cite a passage, select its words in Zotero’s reader and choose **Copy passage
+link** or **Copy as Markdown**. In Scholar Sketch’s editor and reading mode,
+use **Link** or **MD** in the selection popup. Both include the selected words
+in the URL. A Markdown jump uses the open editor’s current text without saving it.
+For Markdown passage support, use the bundled Scholar Sketch.
+
+On iPhone or iPad, sync the Markdown file and source attachments to the
+[Capture-bot reader host](https://github.com/chs33/capture_bot#markdown-notes-on-iphone-and-ipad).
+Open **Zotero Reader → Markdown notes** at `/zotero/notes`, search by paper or
+note title and tap a citation. The browser highlights the source without a
+desktop plugin on the phone. Both readers use the same
+[Markdown citation format](https://github.com/chs33/zotero-mcp/blob/main/docs/markdown-citations.md).
+Keep the full link destination when editing a citation, including the encoded
+position and quote.
+
 ### Editing notes beside a whiteboard
 
 Double-click a text card, local note, or linked Markdown card to open

@@ -1,3 +1,4 @@
+import { registerPassages, unregisterPassages } from "./modules/passages";
 // src/hooks.ts
 
 import { getString, initLocale } from "./utils/locale";
@@ -11,7 +12,8 @@ import { CollectionLinkCopier } from "./modules/collectionLinkCopier";
 import { ItemLinkCopier } from "./modules/itemLinkCopier";
 import { LogseqCollectionPanel } from "./modules/logseqCollectionPanel";
 
-async function onStartup() {
+async function onStartup(handler?: unknown, readersReady?: Promise<void>) {
+  registerPassages(handler, readersReady);
   await Promise.all([
     Zotero.initializationPromise,
     Zotero.unlockPromise,
@@ -86,6 +88,7 @@ function registerPrefsPane(): void {
 }
 
 async function onShutdown(): Promise<void> {
+  unregisterPassages();
   ztoolkit.log("Plugin shutting down...");
 
   // Unregister Anki Sync UI

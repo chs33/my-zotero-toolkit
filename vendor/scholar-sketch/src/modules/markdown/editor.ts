@@ -104,7 +104,7 @@ export interface MarkdownEditorHandle {
   importImage: () => void;
   wrapSelection: (before: string, after?: string) => void;
   prefixLine: (prefix: string) => void;
-  revealPosition: (position: number) => void;
+  revealPosition: (position: number, end?: number) => void;
   showAgentRange: (range: EditorAgentRange | null) => void;
   setAgentDraft: (draft: EditorAgentDraft | null) => void;
   setReviewRanges: (ranges: EditorReviewRange[]) => void;
@@ -1260,11 +1260,11 @@ export function createMarkdownEditor(
         payload: { prefix },
       });
     },
-    revealPosition: (position: number) => {
+    revealPosition: (position: number, end?: number) => {
       sendOrQueue({
         source: EDITOR_MESSAGE_SOURCE,
         type: "revealPosition",
-        payload: { position },
+        payload: { position, ...(end == null ? {} : { end, rev: lastRevision }) },
       });
     },
     showAgentRange: (range) => {

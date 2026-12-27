@@ -6,7 +6,10 @@ import {
 import { isMarkdownStyle, type MarkdownStyle } from "./style-presets";
 import type { FontFamilyID, ResolvedSlashSearchLanguage } from "./preferences";
 import { validViewState, type DocumentViewState } from "./editor-view-state";
-import { parseDocumentLink } from "./document-link-shared";
+import {
+  parseDocumentLink,
+  validEditorLinkLength,
+} from "./document-link-shared";
 import { parseNoteLink, portableNoteFilename } from "./note-links";
 import type { EditorTableLabels } from "../../editor/table-labels";
 import { config } from "../../../package.json";
@@ -306,7 +309,7 @@ export type ParentToEditorMessage = (
   | {
       source: typeof EDITOR_MESSAGE_SOURCE;
       type: "revealPosition";
-      payload: { position: number };
+      payload: { position: number; end?: number; rev?: number };
     }
   | {
       source: typeof EDITOR_MESSAGE_SOURCE;
@@ -914,7 +917,7 @@ function isLinkMessagePayloadValid(data: Record<string, unknown>): boolean {
       typeof payload === "object" &&
       typeof payload.href === "string" &&
       payload.href.length > 0 &&
-      payload.href.length <= 4096 &&
+      validEditorLinkLength(payload.href) &&
       !!rect &&
       typeof rect === "object" &&
       [rect.left, rect.top, rect.right, rect.bottom].every(
@@ -931,7 +934,7 @@ function isLinkMessagePayloadValid(data: Record<string, unknown>): boolean {
       typeof payload === "object" &&
       typeof (payload as { href?: unknown }).href === "string" &&
       (payload as { href: string }).href.length > 0 &&
-      (payload as { href: string }).href.length <= 4096
+      validEditorLinkLength((payload as { href: string }).href)
     );
   }
   if (data.type === "linkSearch") {

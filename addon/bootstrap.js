@@ -33,7 +33,24 @@ async function startup({ id, version, resourceURI, rootURI }, reason) {
     `${rootURI}/content/scripts/__addonRef__.js`,
     ctx,
   );
-  await Zotero.__addonInstance__.hooks.onStartup();
+  let handler;
+  try {
+    handler = Services.io.getProtocolHandler?.("zotero")?.wrappedJSObject;
+  } catch (error) {
+    Zotero.logError(error);
+  }
+  // A cold-start URL can arrive before the bundled Markdown reader is available.
+  let ready;
+  const readersReady = new Promise((resolve) => { ready = resolve; });
+  try {
+    await Zotero.__addonInstance__.hooks.onStartup(handler, readersReady);
+    await startScholarSketch(aomStartup, manifestURI, rootURI);
+  } finally {
+    ready();
+  }
+}
+
+async function startScholarSketch(aomStartup, manifestURI, rootURI) {
 
   // Keep the original toolkit available on versions before Scholar Sketch.
   if (Number.parseInt(Zotero.version, 10) >= 9) {

@@ -60,6 +60,7 @@ test("shutdown clears its global instance without removing a replacement", async
       { Zotero, addon, ztoolkit: { log() {}, unregisterAll() {} } },
       {
         "../package.json": { config },
+        "./modules/passages": { unregisterPassages() {} },
         "./modules/effectiveModifiedTime": {
           effectiveModifiedTimeColumn: { async unregister() {} },
         },

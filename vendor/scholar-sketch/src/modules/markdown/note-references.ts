@@ -2,7 +2,7 @@ import {
   describeDocumentLinkTargets,
   type DocumentLinkCandidate,
 } from "./document-links";
-import { isPdfDocumentLink, parseDocumentLink } from "./document-link-shared";
+import { readerLinkReference, parseDocumentLink } from "./document-link-shared";
 import { readSavedNote, type NoteReadFailure } from "./note-library";
 import {
   extractNoteLinks,
@@ -39,14 +39,7 @@ function referenceTarget(
   link: ExtractedNoteLink,
   currentItem: Zotero.Item,
 ): ReferenceTarget | null {
-  // This rewrite is only for identity lookup, after the full PDF URI has been
-  // validated. Navigation retains the original page/annotation destination.
-  const nativeHref = isPdfDocumentLink(link.href)
-    ? link.href
-        .split("?", 1)[0]
-        .replace("zotero://open-pdf/", "zotero://select/")
-    : link.href;
-  const native = parseDocumentLink(nativeHref);
+  const native = readerLinkReference(link.href) ?? parseDocumentLink(link.href);
   if (native) {
     const libraryID =
       native.scope === "library"

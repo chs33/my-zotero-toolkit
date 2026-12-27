@@ -7,7 +7,7 @@ import {
   stripFrontmatter,
 } from "./frontmatter";
 import { highlightFencedCode } from "./code-highlight";
-import { parseDocumentLink, isPdfDocumentLink } from "./document-link-shared";
+import { parseDocumentLink, readerLinkReference } from "./document-link-shared";
 import {
   parseNoteLink,
   noteHeadingPosition,
@@ -34,7 +34,7 @@ const MarkdownItCtor: typeof MarkdownIt =
 function isSafeLinkUrl(url: string): boolean {
   // Zotero links are persisted in one exact canonical form. Do not trim here,
   // otherwise renderer and navigation would disagree about malformed URIs.
-  if (parseDocumentLink(url) || isPdfDocumentLink(url)) return true;
+  if (parseDocumentLink(url) || readerLinkReference(url)) return true;
   const value = url.trim();
   if (/^(https?:|mailto:)/i.test(value)) return true;
   if (/^[a-z][a-z0-9+.-]*:/i.test(value)) return false;

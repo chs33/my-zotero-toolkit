@@ -28,7 +28,7 @@ import {
   documentTitle as documentTitleFromSource,
 } from "./preview";
 import { persistMarkdownContent } from "./persist";
-import { closeMarkdownSession, closeMarkdownTab, openMarkdownTab } from "./tab";
+import { activePassage, openPassage, closeMarkdownSession, closeMarkdownTab, openMarkdownTab } from "./tab";
 import { closeSidebarSessions, findSidebarSessions } from "./sidebar";
 import { renameMarkdownAttachment } from "./rename";
 import { normalizeMarkdownFilename } from "./storage-filename";
@@ -164,6 +164,8 @@ export interface SessionSummary {
 }
 
 export interface MarkdownApi {
+  activePassage: typeof activePassage;
+  openPassage: typeof openPassage;
   version: number;
 
   list(options?: ListOptions): Promise<MarkdownAttachmentInfo[]>;
@@ -756,6 +758,8 @@ function documentTitle(source: string): string {
 }
 
 export const markdownApi: MarkdownApi = {
+  activePassage,
+  openPassage,
   version: 4,
   list,
   stat,

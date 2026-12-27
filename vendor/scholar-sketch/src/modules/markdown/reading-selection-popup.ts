@@ -20,6 +20,7 @@ export interface ReadingSelectionPopup {
   hide(): void;
   dispose(): void;
   isOpen(): boolean;
+  selectedText(): string;
   showEditorSelection(target: EditorTextSelection | null): void;
 }
 
@@ -33,6 +34,8 @@ export function mountReadingSelectionPopup(options: {
   ): Promise<ReadingTranslationResult>;
   getServices(): ReadingTranslationServices;
   onShow?(): void;
+  copyPassage?(text: string, markdown: boolean): void;
+  passageText?(target: SelectionSnapshot): string;
   comment?: { label: string; open(target: EditorTextSelection): void };
   labels: {
     translate: string;
@@ -147,6 +150,22 @@ export function mountReadingSelectionPopup(options: {
       comment.open(target);
     };
     controls.append(commentButton);
+  }
+  if (options.copyPassage) {
+    for (const markdown of [false, true]) {
+      const button = element<HTMLButtonElement>("button", "zmd-copy-passage");
+      button.type = "button";
+      button.textContent = markdown ? "MD" : "Link";
+      button.style.width = "38px";
+      button.title = markdown ? "Copy as Markdown" : "Copy passage link";
+      button.setAttribute("aria-label", button.title);
+      button.onclick = () => {
+        if (!snapshot || !valid(snapshot)) return;
+        options.copyPassage?.(options.passageText?.(snapshot) ?? snapshot.text, markdown);
+        hide();
+      };
+      controls.append(button);
+    }
   }
   controls.append(close);
   panel.append(style, controls, result, serviceMenu);
@@ -557,6 +576,7 @@ export function mountReadingSelectionPopup(options: {
   return {
     hide,
     showEditorSelection,
+    selectedText: () => snapshot && valid(snapshot) ? (options.passageText?.(snapshot) ?? snapshot.text) : "",
     isOpen: () => snapshot !== null && !disposed,
     dispose() {
       if (disposed) return;

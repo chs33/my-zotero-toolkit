@@ -1,3 +1,4 @@
+import { passageURL } from "../../../../zotero-passages/zotero/links";
 import { getString } from "../../utils/locale";
 import { createMarkdownAttachment } from "./create";
 import { showAnnotationExportDialog } from "./annotation-dialog";
@@ -39,7 +40,9 @@ export function annotationPdfLocation(annotation: MarkdownAnnotation) {
     annotation.page && Number.isInteger(annotation.page) && annotation.page > 0
       ? annotation.page
       : undefined;
-  const href = `zotero://open-pdf/${scope}/items/${annotation.attachmentKey}?${page ? `page=${page}&` : ""}annotation=${annotation.key}`;
+  const href = passageURL("pdf", {
+    scope, key: annotation.attachmentKey, page, annotationKey: annotation.key,
+  });
   return { href, page };
 }
 

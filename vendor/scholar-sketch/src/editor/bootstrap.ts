@@ -1471,6 +1471,19 @@ function commandShortcutExtension(
   );
 }
 
+// Ephemeral navigation is independent of review comments and editor history.
+const showPassage = StateEffect.define<DecorationSet>();
+const passageDecorations = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(value, transaction) {
+    for (const effect of transaction.effects) {
+      if (effect.is(showPassage)) return effect.value;
+    }
+    return transaction.docChanged ? Decoration.none : value;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+
 const setReviewDecorations = StateEffect.define<DecorationSet>();
 const reviewDecorations = StateField.define<DecorationSet>({
   create: () => Decoration.none,
@@ -1629,6 +1642,7 @@ function buildExtensions(
     readOnlyCompartment.of(EditorState.readOnly.of(!!init.readOnly)),
     editorEditableCompartment.of(EditorView.editable.of(!init.readOnly)),
     reviewDecorations,
+    passageDecorations,
     agentDraftDecorations,
     agentCommittedDecorations,
     agentNavigation,
@@ -2350,6 +2364,20 @@ function handleParentMessage(data: ParentToEditorMessage) {
         runtime.view.state.doc.length,
       );
       if (position == null) return;
+      if (data.payload.end != null) {
+        const view = runtime.view;
+        const end = data.payload.end;
+        if (data.payload.rev !== runtime.docRev || !Number.isInteger(end) ||
+            end <= position || end > view.state.doc.length) return;
+        const decoration = Decoration.mark({ class: "zmd-passage-flash", attributes: { style: "background-color:rgba(247,188,36,.55)" } });
+        const marks = Decoration.set([decoration.range(position, end)]);
+        view.dispatch({ effects: [showPassage.of(marks), EditorView.scrollIntoView(position, { y: "center" })] });
+        window.setTimeout(() => {
+          if (runtime.view === view && view.state.field(passageDecorations) === marks)
+            view.dispatch({ effects: showPassage.of(Decoration.none) });
+        }, 2200);
+        return;
+      }
       runtime.view.dispatch({
         selection: { anchor: position },
         effects: EditorView.scrollIntoView(position, {

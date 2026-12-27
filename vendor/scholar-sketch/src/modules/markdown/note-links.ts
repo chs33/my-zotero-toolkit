@@ -1,4 +1,4 @@
-import { isPdfDocumentLink, parseDocumentLink } from "./document-link-shared";
+import { readerLinkReference, parseDocumentLink } from "./document-link-shared";
 import { GFM, parser as markdownParser } from "@lezer/markdown";
 import MarkdownIt from "markdown-it";
 import { linesOf, firstBodyLine } from "./note-lines";
@@ -589,7 +589,7 @@ export function noteLinkLabel(link: ExtractedNoteLink): string {
     return inlineText(note.label).trim();
   if (link.syntax === "markdown" && link.label.trim()) {
     const label = inlineText(link.label).trim();
-    return parseDocumentLink(label) || isPdfDocumentLink(label) ? "" : label;
+    return parseDocumentLink(label) || readerLinkReference(label) ? "" : label;
   }
   if (note) {
     const target = (decodeURIValue(note.target) ?? note.target)
@@ -601,7 +601,7 @@ export function noteLinkLabel(link: ExtractedNoteLink): string {
     return [target, note.heading].filter(Boolean).join(" › ");
   }
   const label = inlineText(link.label).trim();
-  return parseDocumentLink(label) || isPdfDocumentLink(label) ? "" : label;
+  return parseDocumentLink(label) || readerLinkReference(label) ? "" : label;
 }
 
 /** Keep the actual mention visible without changing its source navigation offset. */

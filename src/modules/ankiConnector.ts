@@ -2,6 +2,12 @@
 import { CardData } from "./types";
 import { getAnkiConnectUrl } from "./ankiConnectConfig";
 
+function libraryScope(item: Zotero.Item) {
+  return item.libraryID === Zotero.Libraries.userLibraryID
+    ? "library"
+    : `groups/${Zotero.Groups.getGroupIDFromLibraryID(item.libraryID)}`;
+}
+
 interface AnkiResponse<T = any> {
   result: T;
   error: string | null;
@@ -561,13 +567,8 @@ export class AnkiConnector {
         }
 
         const parentKey = parentItem.key;
-        const page = item.annotationPageLabel || "";
-
-        // Format: zotero://open-pdf/library/items/PARENTKEY?page=X&annotation=ANNOTATIONKEY
-        let link = `zotero://open-pdf/library/items/${parentKey}?annotation=${itemKey}`;
-        if (page) {
-          link += `&page=${page}`;
-        }
+        // A printed page label may differ from its physical page. The key suffices.
+        const link = `zotero://open-pdf/${libraryScope(parentItem)}/items/${parentKey}?annotation=${itemKey}`;
 
         const parentForDisplay =
           (await this.resolveParent(parentItem)) ?? parentItem;
@@ -598,13 +599,13 @@ export class AnkiConnector {
             }
 
             const parentKey = parentItem.key;
-            const link = `zotero://open-pdf/library/items/${parentKey}`;
+            const link = `zotero://open-pdf/${libraryScope(parentItem)}/items/${parentKey}`;
             const parentForDisplay =
               (await this.resolveParent(parentItem)) ?? parentItem;
             const parentLinkHtml = this.buildLinkedTitle(parentForDisplay);
             return this.wrapLinkContent({
               left: parentLinkHtml,
-              right: `<span style="display: inline-flex; gap: 6px;"><a href="${link}">📄</a><a href="zotero://select/library/items/${itemKey}">📝</a></span>`,
+              right: `<span style="display: inline-flex; gap: 6px;"><a href="${link}">📄</a><a href="zotero://select/${libraryScope(item)}/items/${itemKey}">📝</a></span>`,
             });
           }
         }
@@ -628,7 +629,7 @@ export class AnkiConnector {
     itemKey: string,
     item?: Zotero.Item | null,
   ): Promise<string> {
-    const link = `zotero://select/library/items/${itemKey}`;
+    const link = `zotero://select/${item ? libraryScope(item) : "library"}/items/${itemKey}`;
     const parentForDisplay = item ? await this.resolveParent(item) : null;
     const parentLinkHtml = this.buildLinkedTitle(parentForDisplay);
 
@@ -1066,7 +1067,7 @@ export class AnkiConnector {
     }
 
     const parentKey = parentItem.key;
-    const parentLink = `zotero://select/library/items/${parentKey}`;
+    const parentLink = `zotero://select/${libraryScope(parentItem)}/items/${parentKey}`;
     let parentTitle = "";
 
     if (typeof parentItem.getDisplayTitle === "function") {

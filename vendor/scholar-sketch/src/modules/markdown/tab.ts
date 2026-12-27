@@ -153,6 +153,8 @@ import {
 } from "./link-preview";
 import { createLinkPreviewContentLoader } from "./link-preview-content";
 import { hydrateNoteEmbeds } from "./note-embeds";
+import { markdownPassage, selectionWords } from "./passage-text";
+import { revealPreviewPassage } from "./passage-preview";
 import { mountReadingSelectionPopup } from "./reading-selection-popup";
 import {
   getReadingTranslationServices,
@@ -1459,6 +1461,13 @@ function mountEditorUI(
   markdownReviews.set(session, review);
   const readingSelection = mountReadingSelectionPopup({
     root: view.previewEl,
+    passageText(target) {
+      return target.source === "preview" ? target.text :
+        selectionWords(session.editor?.getValue() ?? content, target.from, target.to);
+    },
+    copyPassage(text, markdown) {
+      (Zotero as any).MyUtil?.api?.passages?.copy(item, text, markdown);
+    },
     isActive: (source) =>
       !session.closing &&
       sessionRegistry.get(session.tabID) === session &&
@@ -1859,6 +1868,38 @@ function navigateToOutlineItem(session: OpenSession, item: EditorOutlineItem) {
 }
 
 /** Reveal a link destination in the visible surface, including preview tabs. */
+/** Called by MyToolkit and Agent without writing or flushing the open document. */
+export function activePassage(win: _ZoteroTypes.MainWindow) {
+  const session = sessionRegistry.get(win.Zotero_Tabs.selectedID);
+  if (!session || session.closing || !session.isActive()) return null;
+  const text = readingSelections.get(session)?.popup.selectedText() ?? "";
+  return {
+    item: Zotero.Items.get(session.itemID),
+    text,
+  };
+}
+
+export async function openPassage(
+  item: Zotero.Item,
+  quote: string,
+  win: _ZoteroTypes.MainWindow,
+  current: () => boolean = () => true,
+) {
+  const main = win?.Zotero_Tabs ? win : Zotero.getMainWindow();
+  const id = await openMarkdownTab(item, { win: main, shouldOpen: current });
+  const session = id ? sessionRegistry.get(id) : undefined;
+  if (!session?.editor) return "unavailable";
+  await session.documentSyncRefresh;
+  if (!current() || session.closing || !session.isActive()) return "opened";
+  const hit = markdownPassage(session.editor.getValue(), quote);
+  if (!hit) return "opened";
+  if (session.mode === "preview" && session.view &&
+      revealPreviewPassage(session.view.previewEl, quote)) return "matched";
+  if (session.mode === "preview") setMode(session, "live");
+  session.editor.revealPosition(hit.from, hit.to);
+  return "matched";
+}
+
 export function revealMarkdownSessionPosition(
   session: OpenSession,
   position: number,

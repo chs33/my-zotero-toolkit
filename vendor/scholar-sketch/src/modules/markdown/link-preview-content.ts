@@ -5,7 +5,7 @@ import {
   type DocumentLinkCandidate,
 } from "./document-links";
 import {
-  parsePdfDocumentLink,
+  parseReaderDocumentLink,
   parseDocumentLink,
 } from "./document-link-shared";
 import type { PdfLinkPreviewLocation } from "./link-preview-pdf";
@@ -92,7 +92,7 @@ async function resolveTarget(
   href: string,
   { currentItem, win }: LinkPreviewContentOptions,
 ): Promise<Target | "unresolved" | "ambiguous"> {
-  const pdf = parsePdfDocumentLink(href);
+  const pdf = parseReaderDocumentLink(href);
   if (pdf) {
     const libraryID = libraryFor(
       pdf.reference.scope,
@@ -106,7 +106,6 @@ async function resolveTarget(
       location: {
         ...(pdf.page ? { pageIndex: pdf.page - 1 } : {}),
         ...(pdf.annotationKey ? { annotationID: pdf.annotationKey } : {}),
-        ...(pdf.position ? { position: pdf.position } : {}),
       },
     };
   }

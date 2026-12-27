@@ -11,6 +11,8 @@ MyToolkit modifications, December 2026
   Scholar Sketch's API, preference keys, file formats and local storage paths.
 - Applied the upstream Lezer patch during bundling. The example whiteboard
   remains available from Help and is no longer created on first launch.
+- Added selection links and temporary passage navigation for PDF, EPUB,
+  HTML and Markdown using the shared Zotero Agent citation module.
 
 Source for the combined plugin is available in the
 [MyToolkit repository](https://github.com/chs33/my-zotero-toolkit).

@@ -1,3 +1,4 @@
+import { passageURL } from "../../../zotero-passages/zotero/links";
 import { getString } from "../utils/locale";
 import {
   parsePdfTextPosition,
@@ -169,10 +170,9 @@ function selectionMarkdown(selection: SelectionRecord): string | null {
   } else if (attachment.libraryID !== Zotero.Libraries.userLibraryID)
     return null;
   const page = position.pageIndex + 1;
-  const location = annotationKey
-    ? `annotation=${annotationKey}`
-    : `position=${encodeURIComponent(JSON.stringify(position))}`;
-  const href = `zotero://open-pdf/${scope}/items/${attachment.key}?page=${page}&${location}`;
+  const href = passageURL("pdf", {
+    scope, key: attachment.key, page, annotationKey, quote: selection.text,
+  });
   const title = String(
     attachment.parentItem?.getField("title") || attachment.getField("title"),
   );

@@ -532,7 +532,7 @@ function domHref(node: Element): string | null {
 
 export function isPreviewLink(href: string): boolean {
   if (/^[a-z][a-z0-9+.-]*:/i.test(href))
-    return /^zotero:\/\/(?:select|open-pdf)\//.test(href);
+    return /^zotero:\/\/(?:select|open-pdf|open)\//.test(href);
   return (
     href.startsWith("[[") ||
     /\.(?:md|markdown|mdown|mkd|mkdn)(?:#.*)?$/i.test(href) ||
