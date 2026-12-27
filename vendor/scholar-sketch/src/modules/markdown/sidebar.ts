@@ -463,6 +463,7 @@ class SidebarController {
     this.closeMoreMenu();
     this.clearFocusMode();
     this.unbindFocusSidenav();
+    this.focusItemID = null;
   }
 
   /**
@@ -1020,20 +1021,18 @@ class SidebarController {
         value: await editor.requestSnapshot(),
       }),
       write: async (value, request) => {
-        // A forced snapshot protects late input. Merely returning to the
-        // reader list must not rename or queue upload of an unchanged note.
-        if (this.reader || this.canvasCard) {
-          if (
-            !save.dirty &&
-            !request.cleanupImages &&
-            !deletedImages.pending &&
-            // CodeMirror snapshots use LF. Keep the raw disk base for conflict checks.
-            (value === fileRevision.content ||
-              value === fileRevision.content.replace(/\r\n?/g, "\n"))
-          )
-            return;
-          assertWritable();
-        }
+        // Take a snapshot for late input, but don't rename or queue an upload
+        // just because the user switched away from an unchanged attachment.
+        if (
+          !save.dirty &&
+          !request.cleanupImages &&
+          !deletedImages.pending &&
+          // CodeMirror snapshots use LF. Keep the raw disk base for conflict checks.
+          (value === fileRevision.content ||
+            value === fileRevision.content.replace(/\r\n?/g, "\n"))
+        )
+          return;
+        if (this.reader || this.canvasCard) assertWritable();
         await persistMarkdownContent(item, value, {
           validateReplacement:
             this.reader || this.canvasCard ? assertWritable : undefined,
@@ -1401,7 +1400,7 @@ class SidebarController {
     const itemPane = section.closest(
       "item-pane",
     ) as ZoteroItemPaneElement | null;
-    if (itemPane) itemPane.collapsed = false;
+    if (itemPane?.collapsed) itemPane.collapsed = false;
     container.style.removeProperty("--min-scroll-height");
     container.scrollTop = 0;
     container.classList.add("zmd-sidebar-focus-mode");

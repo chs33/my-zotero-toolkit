@@ -13,6 +13,8 @@ MyToolkit modifications, December 2026
   remains available from Help and is no longer created on first launch.
 - Added selection links and temporary passage navigation for PDF, EPUB,
   HTML and Markdown using the shared Zotero Agent citation module.
+- Restored the Markdown editor when reselecting a library attachment, skipped
+  unchanged sidebar saves, and added Escape to render the active block.
 
 Source for the combined plugin is available in the
 [MyToolkit repository](https://github.com/chs33/my-zotero-toolkit).

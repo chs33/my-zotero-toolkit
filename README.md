@@ -20,6 +20,10 @@ active at startup. Both use the same Scholar Sketch preferences and data.
 
 - Choose **Scholar Sketch → New Markdown Note…** to write a note. Select a
   paper first to attach the note to it. Type `[[` to link notes and papers.
+- Single-click a Markdown attachment in the library to edit it in the right
+  pane. Double-click to open it separately. In live editing mode, press
+  **Esc** to hide the cursor and render the current block. Click back into
+  the note to resume editing.
 - Choose **Scholar Sketch → New Whiteboard…** and drag papers or annotations
   onto the board. You can also create slide decks from a board outline.
 - Use **Help → Scholar Sketch: Create Example Whiteboard** for a tutorial.

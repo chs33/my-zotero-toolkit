@@ -87,6 +87,41 @@ export const setLiveTableCellEdit =
   StateEffect.define<TableCellEditTarget | null>();
 export const setLiveTableSelection = StateEffect.define<TableSelection>();
 
+// CodeMirror always retains a selection, even after blur. Escape should leave
+// every block rendered without moving that selection or changing the document.
+const setLiveEditing = StateEffect.define<boolean>();
+const liveEditing = StateField.define<boolean>({
+  create: () => true,
+  update(value, transaction) {
+    for (const effect of transaction.effects)
+      if (effect.is(setLiveEditing)) return effect.value;
+    return value;
+  },
+});
+
+function liveSelectionChanged(update: Transaction | ViewUpdate): boolean {
+  return (
+    ("selectionSet" in update ? update.selectionSet : !!update.selection) ||
+    update.state.field(liveEditing) !==
+      update.startState.field(liveEditing, false)
+  );
+}
+
+function editingBlock(
+  state: EditorState,
+  first: number,
+  last: number,
+): boolean {
+  return (
+    state.field(liveEditing) &&
+    state.selection.ranges.some(
+      (selection) =>
+        state.doc.lineAt(selection.from).number <= last &&
+        state.doc.lineAt(selection.to).number >= first,
+    )
+  );
+}
+
 function asDocLines(state: EditorState): DocLines {
   return {
     lines: state.doc.lines,
@@ -1270,11 +1305,7 @@ export function buildMathDecorations(state: EditorState): DecorationSet {
     const last = state.doc.lineAt(formula.to).number;
     // The table widget owns its cell DOM, including rendered inline math.
     if (structure.tableRows.has(first)) continue;
-    const editing = state.selection.ranges.some(
-      (selection) =>
-        state.doc.lineAt(selection.from).number <= last &&
-        state.doc.lineAt(selection.to).number >= first,
-    );
+    const editing = editingBlock(state, first, last);
     decorations.push(
       editing
         ? syntaxRange(formula.from, formula.to)
@@ -1292,7 +1323,7 @@ export const livePreviewMathDecorations = StateField.define<DecorationSet>({
   create: buildMathDecorations,
   update(decorations, transaction) {
     return transaction.docChanged ||
-      transaction.selection ||
+      liveSelectionChanged(transaction) ||
       transaction.state.field(liveStructure) !==
         transaction.startState.field(liveStructure, false)
       ? buildMathDecorations(transaction.state)
@@ -1315,14 +1346,7 @@ export function buildMermaidDecorations(state: EditorState): DecorationSet {
     const last = state.doc.lineAt(to);
     // Keep the whole block editable when any selection intersects its lines.
     // This also preserves native IME DOM without composition-time dispatches.
-    const editing =
-      editable &&
-      state.selection.ranges.some(
-        (selection) =>
-          state.doc.lineAt(selection.from).number <= last.number &&
-          state.doc.lineAt(selection.to).number >= first.number,
-      );
-    if (editing) continue;
+    if (editable && editingBlock(state, first.number, last.number)) continue;
     const sourceFrom = first.to + 1;
     const source = state.doc.sliceString(
       sourceFrom,
@@ -1350,7 +1374,7 @@ export const livePreviewMermaidDecorations = StateField.define<DecorationSet>({
   create: buildMermaidDecorations,
   update(decorations, transaction) {
     return transaction.docChanged ||
-      transaction.selection ||
+      liveSelectionChanged(transaction) ||
       transaction.state.field(liveStructure) !==
         transaction.startState.field(liveStructure, false) ||
       transaction.state.facet(EditorView.darkTheme) !==
@@ -1376,14 +1400,7 @@ function buildHtmlTableDecorations(state: EditorState): DecorationSet {
     const to = structure.mapping.mapPos(table.to, -1);
     const first = state.doc.lineAt(from).number;
     const last = state.doc.lineAt(to).number;
-    const editing =
-      editable &&
-      state.selection.ranges.some(
-        (selection) =>
-          state.doc.lineAt(selection.from).number <= last &&
-          state.doc.lineAt(selection.to).number >= first,
-      );
-    if (editing) continue;
+    if (editable && editingBlock(state, first, last)) continue;
     decorations.push(
       Decoration.replace({
         widget: new HtmlTableWidget(table, from, to, editable),
@@ -1399,7 +1416,7 @@ const livePreviewHtmlTableDecorations = StateField.define<DecorationSet>({
   create: buildHtmlTableDecorations,
   update(decorations, transaction) {
     return transaction.docChanged ||
-      transaction.selection ||
+      liveSelectionChanged(transaction) ||
       transaction.state.field(liveStructure) !==
         transaction.startState.field(liveStructure, false) ||
       transaction.state.readOnly !== transaction.startState.readOnly ||
@@ -1639,7 +1656,9 @@ export function buildLivePreviewDecorations(
   const markers = structure.markers;
   const doc = asDocLines(state);
   const sel = state.selection.main;
-  const active = activeLinesFromSelection(doc, sel.from, sel.to);
+  const active = state.field(liveEditing)
+    ? activeLinesFromSelection(doc, sel.from, sel.to)
+    : new Set<number>();
   if (composing) {
     active.add(doc.lineAt(sel.head).number);
   }
@@ -2041,7 +2060,8 @@ class LivePreviewPlugin {
       );
       return;
     }
-    if (!effectChanged && !update.docChanged && !update.selectionSet) return;
+    const selectionChanged = liveSelectionChanged(update);
+    if (!effectChanged && !update.docChanged && !selectionChanged) return;
     const lines = new Set<number>();
     if (update.docChanged) {
       this.decorations = this.decorations.map(update.changes);
@@ -2049,7 +2069,7 @@ class LivePreviewPlugin {
         if (transaction.docChanged)
           for (const number of changedLines(transaction)) lines.add(number);
     }
-    if (update.selectionSet) {
+    if (selectionChanged) {
       for (const state of [update.startState, update.state])
         for (const number of activeLinesFromSelection(
           asDocLines(state),
@@ -2173,6 +2193,29 @@ class LivePreviewPlugin {
 export const livePreviewViewPlugin = ViewPlugin.fromClass(LivePreviewPlugin, {
   decorations: (v) => v.decorations,
   eventHandlers: {
+    keydown(this: LivePreviewPlugin, event, view) {
+      if (
+        event.key !== "Escape" ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        event.shiftKey ||
+        event.isComposing ||
+        event.keyCode === 229 ||
+        this.composing ||
+        view.compositionStarted ||
+        this.activeCell ||
+        event.target !== view.contentDOM
+      )
+        return false;
+      view.contentDOM.blur();
+      view.dispatch({ effects: setLiveEditing.of(false) });
+      return true;
+    },
+    focus(_event, view) {
+      if (!view.state.field(liveEditing))
+        view.dispatch({ effects: setLiveEditing.of(true) });
+    },
     compositionstart(this: LivePreviewPlugin, _event, view) {
       this.setComposing(view, true);
     },
@@ -2204,6 +2247,7 @@ export function buildVisibleLinkDecorations(
     }
   }
   const selection = state.selection.main;
+  const editing = state.field(liveEditing);
   const firstActive = state.doc.lineAt(selection.from).number;
   const lastActive = state.doc.lineAt(
     selection.empty ? selection.to : Math.max(selection.from, selection.to - 1),
@@ -2233,7 +2277,7 @@ export function buildVisibleLinkDecorations(
       continue;
     const line = state.doc.line(number);
     const active =
-      (number >= firstActive && number <= lastActive) ||
+      (editing && number >= firstActive && number <= lastActive) ||
       number === composingLine;
     const parsed = cachedLineParse(line.text, active);
     const images = [
@@ -2302,7 +2346,7 @@ class VisibleLinksPlugin {
   update(update: ViewUpdate): void {
     if (
       update.docChanged ||
-      update.selectionSet ||
+      liveSelectionChanged(update) ||
       update.viewportChanged ||
       syntaxTree(update.state) !== syntaxTree(update.startState) ||
       update.state.field(liveStructure) !==
@@ -2324,6 +2368,7 @@ export const livePreviewVisibleLinks = ViewPlugin.fromClass(
 /** Live preview decorations (headings, emphasis, list, quote, link, code). */
 export function livePreviewPlugin(): Extension {
   return [
+    liveEditing,
     liveStructure,
     livePreviewMathDecorations,
     livePreviewMermaidDecorations,

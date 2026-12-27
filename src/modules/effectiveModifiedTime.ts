@@ -51,44 +51,35 @@ export class EffectiveModifiedTimeColumn {
       // Register a notifier to refresh the column when items are modified
       this.notifierID = Zotero.Notifier.registerObserver(
         {
-          notify: async (
-            event: string,
-            type: string,
-            ids: string[] | number[],
-            extraData: any,
-          ) => {
-            if (
-              type === "item" &&
-              (event === "modify" || event === "add" || event === "delete")
-            ) {
-              try {
-                // Add a small delay to ensure database updates are complete
-                await Zotero.Promise.delay(50);
+          notify: (event, type, ids) => {
+            if (type !== "item" || !["modify", "add", "delete"].includes(event))
+              return;
 
-                // Try multiple methods to force a refresh
-                for (const win of Zotero.getMainWindows()) {
-                  try {
-                    // Method 1: Invalidate through ZoteroPane
-                    const zoteroPane = win.ZoteroPane;
-                    if (zoteroPane && zoteroPane.itemsView) {
-                      const itemsView = zoteroPane.itemsView;
-
-                      // Try to refresh the tree
-                      if (itemsView.tree) {
-                        itemsView.tree.invalidate();
-                      }
-
-                      // Also try calling refresh on the view itself
-                      if (typeof itemsView.refresh === "function") {
-                        itemsView.refresh();
-                      }
-                    }
-                  } catch (e) {
-                    ztoolkit.log("Error refreshing window:", e);
-                  }
-                }
-              } catch (e) {
-                ztoolkit.log("Error in notifier:", e);
+            // Zotero handles the changed row. Only its ancestors also depend on
+            // the timestamp. refresh() rebuilds open parents during selection.
+            const parents = new Set<number>();
+            if (event !== "delete") {
+              for (const id of ids) {
+                const item = Zotero.Items.get(Number(id));
+                if (!item) continue;
+                for (let p = item.parentItem; p; p = p.parentItem)
+                  parents.add(p.id);
+              }
+              if (!parents.size) return;
+            }
+            for (const win of Zotero.getMainWindows()) {
+              const view = win.ZoteroPane?.itemsView;
+              if (!view || !view.tree) continue;
+              // Deleted items no longer expose their former parent.
+              if (event === "delete") {
+                view.invalidateRowCache?.(true);
+                view.tree.invalidate();
+                continue;
+              }
+              view.invalidateRowCache?.([...parents]);
+              for (const id of parents) {
+                const row = view.getRowIndexByID(String(id));
+                if (row !== false) view.tree.invalidateRow(row);
               }
             }
           },

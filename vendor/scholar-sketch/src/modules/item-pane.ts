@@ -68,19 +68,40 @@ class ScholarSketchSidebar {
   private stopContainerStatus?: () => void;
   private containerStatus?: HTMLElement;
   private containerID?: number;
+  private pendingMarkdown?: Zotero.Item;
 
   select(
     item: Zotero.Item | null,
     setEnabled: (enabled: boolean) => void,
     reader: boolean,
+    editable: boolean,
   ) {
+    this.pendingMarkdown = undefined;
     this.stopContainerStatus?.();
     this.stopContainerStatus = undefined;
     this.containerID = undefined;
     this.containerStatus?.remove();
     this.containerStatus = undefined;
-    if (viewForItem(item, reader)) {
+    const kind = viewForItem(item, reader);
+    if (kind) {
       setEnabled(true);
+      // Zotero caches the last rendered item even while the section is hidden.
+      // On MD → parent → same MD it can skip onRender. Give the synchronous
+      // render first chance, then refresh only this section if still needed.
+      if (
+        kind === "markdown" &&
+        item &&
+        (this.item?.id !== item.id || this.editable !== editable)
+      ) {
+        this.pendingMarkdown = item;
+        this.win.queueMicrotask(() => {
+          if (this.disposed || this.pendingMarkdown !== item) return;
+          this.pendingMarkdown = undefined;
+          void this.refresh().catch((error) =>
+            ztoolkit.log("Markdown pane refresh failed", error),
+          );
+        });
+      }
       return;
     }
     this.render(null, false, () => {});
@@ -123,6 +144,7 @@ class ScholarSketchSidebar {
   constructor(
     readonly win: _ZoteroTypes.MainWindow,
     readonly body: HTMLElement,
+    private readonly refresh: () => Promise<void>,
   ) {}
 
   render(
@@ -132,6 +154,7 @@ class ScholarSketchSidebar {
     reader = false,
   ) {
     if (this.disposed) return;
+    this.pendingMarkdown = undefined;
     this.item = item;
     this.editable = editable;
     this.summary = summary;
@@ -192,8 +215,8 @@ class ScholarSketchSidebar {
   private restoreNativeSection() {
     this.section?.classList.remove("scholar-sketch-attachment-section");
     if (this.collapsible) {
-      this.collapsible.open = this.wasOpen;
       this.collapsible.collapsible = this.wasCollapsible;
+      this.collapsible.open = this.wasOpen;
     }
     this.section = undefined;
     this.collapsible = undefined;
@@ -242,18 +265,18 @@ export function registerItemPane() {
     pluginID: addon.data.config.addonID,
     header: { icon, l10nID: getLocaleID("sidebar-section-label") },
     sidenav: { icon, l10nID: getLocaleID("sidebar-section-tooltip") },
-    onInit: ({ doc, body }) => {
+    onInit: ({ doc, body, refresh }) => {
       const win = doc.defaultView as _ZoteroTypes.MainWindow | null;
       if (!win) return;
       const old = controllers.release(win, body);
       if (old) void closeController(old);
-      controllers.bind(win, body, new ScholarSketchSidebar(win, body));
+      controllers.bind(win, body, new ScholarSketchSidebar(win, body, refresh));
     },
     onItemChange: (args) => {
       const reader = args.tabType === "reader";
       const item = sectionItem(args);
       const controller = controllers.get(args.body);
-      controller?.select(item, args.setEnabled, reader);
+      controller?.select(item, args.setEnabled, reader, args.editable);
       // A collapsed reader section can receive its first navigation click before onRender.
       if (reader && item)
         controller?.render(item, args.editable, args.setSectionSummary, true);

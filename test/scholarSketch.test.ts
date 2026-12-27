@@ -80,6 +80,147 @@ describe("Scholar Sketch in MyToolkit", function () {
     );
   });
 
+  it("restores the library Markdown editor on reselection and saves only edited siblings", async function () {
+    const win = Zotero.getMainWindow();
+    const pane = win.ZoteroPane;
+    const { markdown } = (Zotero as any).ScholarSketch.api;
+    const parent = new Zotero.Item("book");
+    parent.setField("title", "Markdown parent");
+    await parent.saveTx();
+    const children: number[] = [];
+    const sidebar =
+      "item-pane .zmd-sidebar-focus-section .zmd-codemirror-iframe";
+    const frame = () => win.document.querySelector<HTMLIFrameElement>(sidebar);
+    const selectChild = async (id: number, heading: string) => {
+      await pane.selectItem(id);
+      await until(() => {
+        const editor = frame();
+        return (
+          editor &&
+          editor.clientHeight > 0 &&
+          editor.contentDocument
+            ?.querySelector(".cm-content")
+            ?.textContent?.includes(heading)
+        );
+      }, `Missing visible sidebar editor for ${heading}`);
+      assert.deepEqual(pane.getSelectedItems(true), [id]);
+      const details = win.document.querySelector(
+        "item-pane [data-pane='attachment-info']",
+      );
+      assert.equal(details?.getBoundingClientRect().height, 0);
+      return frame()!;
+    };
+    try {
+      for (const title of ["First", "Second"]) {
+        const { itemID } = await markdown.create({
+          parentItemID: parent.id,
+          initialContent: `# ${title}\n\nSome **text**`,
+        });
+        children.push(itemID);
+      }
+      const [firstID, secondID] = children;
+      const first = Zotero.Items.get(firstID);
+      const title = first.getField("title");
+      const original = await selectChild(firstID, "First");
+      await pane.selectItem(parent.id);
+      assert.notExists(frame());
+      assert.strictEqual(await selectChild(firstID, "First"), original);
+
+      const editor = (await selectChild(secondID, "Second")).contentDocument!;
+      assert.equal(first.getField("title"), title);
+      win.focus();
+      editor.querySelector<HTMLElement>(".cm-content")!.focus();
+      const line = editor.querySelector(".cm-line")!;
+      editor.getSelection()!.collapse(line, line.childNodes.length);
+      editor.execCommand("insertText", false, " revised");
+      await until(
+        () => editor.body?.textContent?.includes("revised"),
+        "typing failed",
+      );
+      await selectChild(firstID, "First");
+      const path = await Zotero.Items.get(secondID).getFilePathAsync();
+      if (!path) assert.fail("Missing file for the edited attachment");
+      assert.include(
+        await Zotero.File.getContentsAsync(path),
+        "Second revised",
+      );
+    } finally {
+      await pane.selectItem(parent.id);
+      for (const id of children)
+        await Zotero.DB.executeTransaction(() => markdown.trash(id));
+      await parent.eraseTx();
+    }
+  });
+
+  it("renders the active Markdown block on Escape and reopens it for editing", async function () {
+    const win = Zotero.getMainWindow();
+    const { markdown } = (Zotero as any).ScholarSketch.api;
+    const initialContent =
+      "**Hello** [link](https://example.org) $x$\n\n$$\ny^2\n$$";
+    const { itemID } = await markdown.create({ initialContent });
+    const { tabID } = await markdown.openTab(itemID);
+    try {
+      const frame = await waitForEditor(
+        ".zotero-markdown-editor-host .zmd-codemirror-iframe",
+        ".cm-content",
+      );
+      const doc = frame.contentDocument!;
+      const content = doc.querySelector<HTMLElement>(".cm-content")!;
+      win.focus();
+      frame.focus();
+      content.focus();
+      const escape = () =>
+        content.dispatchEvent(
+          new win.KeyboardEvent("keydown", {
+            key: "Escape",
+            code: "Escape",
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      await until(
+        () =>
+          doc.activeElement === content &&
+          content.querySelector(".zmd-lp-syntax"),
+        "missing source",
+      );
+      escape();
+      await until(
+        () =>
+          doc.activeElement !== content &&
+          content.querySelectorAll(".zmd-lp-math").length === 2,
+        "Escape left the inline formula in edit mode",
+      );
+      assert.notExists(content.querySelector(".zmd-lp-syntax"));
+      assert.notInclude(content.textContent!, "https://");
+      assert.notInclude(content.textContent!, "**");
+      content.querySelector(".zmd-lp-math-display")!.dispatchEvent(
+        new win.MouseEvent("mousedown", {
+          button: 0,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      await until(
+        () =>
+          doc.activeElement === content && content.textContent?.includes("$$"),
+        "clicking the rendered formula did not restore editing",
+      );
+      escape();
+      await until(
+        () =>
+          doc.activeElement !== content &&
+          content.querySelector(".zmd-lp-math-display"),
+        "Escape left the multiline formula in edit mode",
+      );
+      assert.equal((await markdown.read(itemID)).content, initialContent);
+    } finally {
+      await markdown.closeTab(tabID);
+      await Zotero.DB.executeTransaction(() => markdown.trash(itemID));
+      await Zotero.Items.get(itemID).eraseTx();
+    }
+  });
+
   it("opens only one native editor and follows Zotero notifications without storing note bodies", async function () {
     const win = Zotero.getMainWindow();
     const { canvas } = (Zotero as any).ScholarSketch.api;
