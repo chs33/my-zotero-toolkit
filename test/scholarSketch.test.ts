@@ -976,6 +976,14 @@ describe("Scholar Sketch in MyToolkit", function () {
         }),
       );
       await until(input, "shortcut did not open the card dialog");
+      assert.equal(doc.activeElement, input());
+      const heading = () =>
+        doc.getElementById("anki-dialog-passage")?.textContent;
+      assert.equal(heading(), "Passage");
+      assert.equal(
+        doc.querySelector(".zmd-anki-passage")!.textContent,
+        "Question?\n- Answer",
+      );
       submit();
       await until(
         () => !input() && buttons().length === 2,
@@ -1017,6 +1025,8 @@ describe("Scholar Sketch in MyToolkit", function () {
       buttons()[0].click();
       await until(input, "icon did not open the card dialog");
       input()!.value = 'Why "this" answer?';
+      input()!.dispatchEvent(new win.Event("input", { bubbles: true }));
+      assert.equal(heading(), "Answer");
       submit();
       await until(
         () => !input() && buttons()[0].title === 'Why "this" answer?',
@@ -1024,9 +1034,13 @@ describe("Scholar Sketch in MyToolkit", function () {
       );
       buttons()[0].click();
       await until(input, "could not reopen the card");
-      doc
-        .querySelector<HTMLButtonElement>("dialog.zmd-anki-dialog button")!
-        .click();
+      assert.equal(heading(), "Answer");
+      doc.querySelector<HTMLButtonElement>(".zmd-anki-close")!.click();
+      await until(() => !input(), "close did not dismiss the card dialog");
+      assert.lengthOf(buttons(), 2);
+      buttons()[0].click();
+      await until(input, "could not reopen after closing");
+      doc.querySelector<HTMLButtonElement>(".zmd-anki-remove")!.click();
       await until(() => buttons().length === 1, "card was not removed");
       await markdown.flush(itemID);
       assert.equal((await markdown.read(itemID)).content, initialContent);

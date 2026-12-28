@@ -13,6 +13,7 @@ import {
   type CardRange,
 } from "../modules/markdown/anki-cards";
 import { iconAnki } from "../modules/markdown/icons";
+import { ankiDialogCSS } from "./anki-dialog-style";
 
 const enabled = Facet.define<boolean, boolean>({
   combine: (values) => values.includes(true),
@@ -115,43 +116,64 @@ export function editAnkiCard(
   const editing = "id" in target ? target : null;
   const dialog = doc.createElement("dialog");
   dialog.className = "zmd-anki-dialog";
-  dialog.style.cssText =
-    "box-sizing:border-box;width:min(380px,94vw);padding:18px;border:1px solid color-mix(in srgb,CanvasText 20%,Canvas);border-radius:10px;box-shadow:0 8px 32px #0003;background:Canvas;color:CanvasText;font:14px/1.45 system-ui,sans-serif";
+  const style = doc.createElement("style");
+  style.textContent = ankiDialogCSS(
+    state.facet(EditorView.darkTheme) ? "dark" : "light",
+  );
   const form = doc.createElement("form");
-  const title = doc.createElement("strong");
-  title.id = "anki-dialog-title";
-  title.textContent = editing ? "Edit Anki card" : "Create Anki card";
-  dialog.setAttribute("aria-labelledby", title.id);
-  const label = doc.createElement("label");
-  label.style.cssText = "display:block;margin:12px 0 6px";
-  label.textContent = "Question (optional)";
-  const input = doc.createElement("input");
-  input.style.cssText =
-    "box-sizing:border-box;width:100%;margin-top:5px;padding:7px;font:inherit";
-  input.value = editing?.question ?? "";
-  input.autofocus = true;
-  label.append(input);
-  const hint = doc.createElement("div");
-  hint.style.cssText = "font-size:12px;opacity:.8";
-  hint.textContent =
-    "Leave blank for Q&A or cloze. Enter a question to use the entire passage as the answer.";
-  const preview = doc.createElement("div");
-  const body = editing?.body ?? target;
-  preview.textContent = source.slice(body.from, body.to).trim().slice(0, 300);
-  preview.style.cssText =
-    "white-space:pre-wrap;overflow-wrap:anywhere;max-height:6em;overflow:auto;font-size:13px;border-inline-start:2px solid GrayText;padding-inline-start:8px;margin:12px 0";
-  const actions = doc.createElement("div");
-  actions.style.cssText =
-    "display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap";
   const button = (text: string, action?: () => void) => {
     const b = doc.createElement("button");
     b.textContent = text;
     b.type = action ? "button" : "submit";
-    b.style.cssText = "padding:5px 10px;cursor:pointer;font:inherit";
     if (action) b.onclick = action;
-    actions.append(b);
     return b;
   };
+  const header = doc.createElement("header");
+  header.innerHTML = iconAnki();
+  const title = doc.createElement("h2");
+  title.id = "anki-dialog-title";
+  title.textContent = editing ? "Edit Anki card" : "Create Anki card";
+  dialog.setAttribute("aria-labelledby", title.id);
+  const close = button("×", () => dialog.close());
+  close.className = "zmd-anki-close";
+  close.title = "Close (Esc)";
+  close.setAttribute("aria-label", "Close");
+  header.append(title, close);
+
+  const section = doc.createElement("section");
+  const label = doc.createElement("label");
+  const optional = doc.createElement("span");
+  optional.textContent = "(optional)";
+  label.append("Question ", optional);
+  const input = doc.createElement("input");
+  input.id = "anki-dialog-question";
+  label.htmlFor = input.id;
+  input.placeholder = "Leave blank for Q&A or cloze cards";
+  input.setAttribute(
+    "aria-description",
+    "Enter a question to use the passage as its answer.",
+  );
+  input.value = editing?.question ?? "";
+  input.setSelectionRange(0, 0);
+  input.autofocus = true;
+  const heading = doc.createElement("h3");
+  heading.id = "anki-dialog-passage";
+  const updateHeading = () => {
+    heading.textContent = input.value.trim() ? "Answer" : "Passage";
+  };
+  updateHeading();
+  input.oninput = updateHeading;
+  const preview = doc.createElement("div");
+  const body = editing?.body ?? target;
+  preview.className = "zmd-anki-passage";
+  preview.setAttribute("role", "region");
+  preview.setAttribute("aria-labelledby", heading.id);
+  preview.textContent = source.slice(body.from, body.to).trim();
+  const message = doc.createElement("div");
+  message.setAttribute("role", "alert");
+  section.append(label, input, heading, preview, message);
+
+  const actions = doc.createElement("footer");
   const apply = (question: string | null) => {
     try {
       if (
@@ -175,29 +197,34 @@ export function editAnkiCard(
       }
       dialog.close();
     } catch (error) {
-      hint.textContent = String(error);
-      hint.setAttribute("role", "alert");
+      message.textContent =
+        error instanceof Error ? error.message : String(error);
     }
   };
   if (editing) {
     const remove = button("Remove card", () => apply(null));
     remove.title =
       "Keep the original passage. The stored question and Anki card will be removed on sync.";
-    remove.style.marginInlineEnd = "auto";
+    remove.className = "zmd-anki-remove";
+    actions.append(remove);
   }
-  button("Cancel", () => dialog.close());
-  button(editing ? "Save" : "Create");
+  actions.append(
+    button("Cancel", () => dialog.close()),
+    button(editing ? "Save" : "Create"),
+  );
   form.onsubmit = (event) => {
     event.preventDefault();
     apply(input.value);
   };
-  form.append(title, label, hint, preview, actions);
-  dialog.append(form);
+  form.append(header, section, actions);
+  dialog.append(style, form);
   dialog.onclose = () => {
     dialog.remove();
     if (view.dom.isConnected) view.focus();
   };
-  doc.body.append(dialog);
+  // Inherit the space reserved for the floating toolbar, including on resize.
+  view.dom.append(dialog);
   dialog.showModal();
+  if (preview.scrollHeight > preview.clientHeight) preview.tabIndex = 0;
   input.focus();
 }
