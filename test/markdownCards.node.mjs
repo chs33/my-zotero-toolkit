@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { setImmediate } from "node:timers/promises";
 import { buildSync } from "esbuild";
 
 const require = createRequire(import.meta.url);
@@ -19,6 +20,7 @@ const modules = [
   "./src/modules/itemCollector",
   "./src/modules/diffCalculator",
   "./src/modules/ankiConnector",
+  "./src/modules/ankiSync",
   "./src/modules/passages",
   "./vendor/zotero-passages/zotero/links",
   "./vendor/zotero-passages/zotero/navigation",
@@ -43,6 +45,7 @@ const {
   ItemCollector,
   DiffCalculator,
   AnkiConnector,
+  AnkiSyncManager,
   parsePassage,
   passageURL,
   openPassage,
@@ -63,11 +66,15 @@ const item = {
   key,
   libraryID: 1,
   isAttachment: () => true,
+  hasTag: (tag) => tag === "card",
   attachmentFilename: "paper.md",
   getFilePathAsync: async () => "paper.md",
   getDisplayTitle: () => "Paper",
 };
 globalThis.Zotero = {
+  DataDirectory: { dir },
+  Prefs: { get: () => true, set() {} },
+  debug() {},
   Libraries: { userLibraryID: 1 },
   Groups: { getGroupIDFromLibraryID: () => 23 },
   Items: { getAsync: async () => item, getByLibraryAndKey: () => item },
@@ -79,7 +86,8 @@ globalThis.Zotero = {
   },
   Utilities: { Internal: { md5: () => "hash" } },
 };
-globalThis.IOUtils = { readUTF8: async () => doc };
+globalThis.PathUtils = { join };
+globalThis.IOUtils = { exists: async () => false, readUTF8: async () => doc };
 globalThis.ztoolkit = { log() {} };
 
 test("cursor wraps a paragraph and only the adjacent list, including nested bullets", () => {
@@ -194,6 +202,156 @@ test("one inventory handles changes, reorder, deletion, groups and failed reads"
     collectMarkdownCards({ ...item, getFilePathAsync: async () => false }),
     /unavailable/,
   );
+});
+
+async function startAutoSync(t) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const advance = async (ms) => {
+    t.mock.timers.tick(ms);
+    await setImmediate();
+  };
+  let notify;
+  globalThis.Zotero.Notifier = {
+    registerObserver(observer, types) {
+      notify = (event, type, ids) => {
+        if (types.includes(type)) return observer.notify(event, type, ids, {});
+      };
+      return "test";
+    },
+    unregisterObserver() {},
+  };
+  const manager = new AnkiSyncManager();
+  t.after(() => {
+    manager.shutdown();
+    delete globalThis.Zotero.Notifier;
+  });
+  const reads = t.mock.method(globalThis.IOUtils, "readUTF8");
+  const writes = [];
+  const connect = t.mock.fn(async () => true);
+  const web = t.mock.fn();
+  manager.ankiConnector = {
+    testConnection: connect,
+    ensureDeck() {},
+    ensureNoteType() {},
+    async upsertCards(cards) {
+      writes.push(...cards);
+      return { updated: 0 };
+    },
+    deleteCards() {},
+    syncWithAnkiWeb: web,
+  };
+  manager.stateManager.save = async () => {};
+  doc = a + "\n\n" + b;
+  await manager.initialize();
+  await advance(10_000);
+  assert.equal(writes.length, 2);
+  writes.length = 0;
+  for (const fn of [reads, connect, web]) fn.mock.resetCalls();
+  return { manager, notify, advance, reads, writes, connect, web };
+}
+
+test("a late Markdown download updates just the changed card after metadata synced", async (t) => {
+  const { notify, advance, reads, writes, connect, web } =
+    await startAutoSync(t);
+  await notify("modify", "item", [item.id]);
+  await advance(10_000);
+  assert.equal(reads.mock.callCount(), 1);
+  assert.equal(connect.mock.callCount(), 0);
+
+  doc = doc.replace("Another.", "Downloaded.");
+  await notify("download", "file", [String(item.id)]);
+  await advance(9_999);
+  assert.equal(reads.mock.callCount(), 1);
+  await advance(1);
+  assert.deepEqual(
+    writes.map((card) => card.blockId),
+    ["card-def"],
+  );
+  assert.match(writes[0].answer, /Downloaded/);
+  assert.equal(web.mock.callCount(), 1);
+});
+
+test("sync finish catches silent changes and shares one debounce with downloads and saves", async (t) => {
+  const { manager, notify, advance, reads, writes, connect } =
+    await startAutoSync(t);
+  doc = doc.replace("Nested", "Changed");
+  await notify("finish", "sync", []);
+  await advance(10_000);
+  assert.deepEqual(
+    writes.map((card) => card.blockId),
+    ["card-abc"],
+  );
+
+  manager.markdownSaved();
+  await advance(5_000);
+  await notify("download", "file", [item.id]);
+  await advance(5_000);
+  await notify("finish", "sync", [item.libraryID]);
+  await advance(9_999);
+  assert.equal(reads.mock.callCount(), 1);
+  await advance(1);
+  assert.equal(reads.mock.callCount(), 2);
+  assert.equal(connect.mock.callCount(), 1);
+  await advance(600_000);
+  assert.equal(reads.mock.callCount(), 2);
+});
+
+test("a failed check retries after 60 seconds without another notification", async (t) => {
+  const { notify, advance, connect, writes, web } = await startAutoSync(t);
+  doc = doc.replace("Another.", "Downloaded.");
+  connect.mock.mockImplementationOnce(async () => false);
+  await notify("download", "file", [item.id]);
+  await advance(10_000);
+  assert.equal(connect.mock.callCount(), 1);
+  await advance(59_999);
+  assert.equal(writes.length, 0);
+  await advance(1);
+  assert.equal(writes.length, 1);
+  assert.equal(web.mock.callCount(), 1);
+});
+
+test("a pending retry respects the debounce for a newly available file", async (t) => {
+  const { notify, advance, reads, writes } = await startAutoSync(t);
+  reads.mock.mockImplementationOnce(async () => {
+    throw new Error("File not downloaded yet");
+  });
+  await notify("finish", "sync", []);
+  await advance(10_000);
+  assert.equal(reads.mock.callCount(), 1);
+  assert.equal(writes.length, 0);
+  await advance(55_000);
+  doc = doc.replace("Another.", "Available.");
+  await notify("download", "file", [item.id]);
+  await advance(9_999);
+  assert.equal(reads.mock.callCount(), 1);
+  await advance(1);
+  assert.equal(writes.length, 1);
+  await advance(60_000);
+  assert.equal(reads.mock.callCount(), 2);
+});
+
+test("auto sync ignores unrelated downloads, other events and disabled notifications", async (t) => {
+  const { manager, notify, advance, reads } = await startAutoSync(t);
+  const items = new Map([
+    [item.id, item],
+    [43, { ...item, hasTag: () => false }],
+    [44, { ...item, attachmentFilename: "paper.pdf" }],
+  ]);
+  t.mock.method(globalThis.Zotero.Items, "getAsync", async (id) =>
+    items.get(id),
+  );
+  await notify("download", "file", [43, 44, 45]);
+  await notify("modify", "file", [item.id]);
+  await notify("start", "sync", [item.libraryID]);
+  await advance(10_000);
+  assert.equal(reads.mock.callCount(), 0);
+
+  await notify("finish", "sync", []);
+  manager.setAutoSyncEnabled(false);
+  await notify("download", "file", [item.id]);
+  await notify("finish", "sync", []);
+  await advance(10_000);
+  assert.equal(reads.mock.callCount(), 0);
 });
 
 test("Anki fields retain rich lists, equations, tables, literal code and clozes", async () => {

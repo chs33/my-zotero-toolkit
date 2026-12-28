@@ -188,9 +188,10 @@ The sync and validation dialogs also have an **Open source** link.
 Opening a link uses the editor's current text. A missing or ambiguous block
 leaves the attachment open without a highlight.
 
-The plugin scans saved Markdown on each sync. It records a change fingerprint
-per block in `anki-sync-state.json`, alongside native item timestamps. Edits
-to unrelated paragraphs or changes in card order leave existing cards alone.
+Each manual or [automatic sync](#automatic-sync) reads saved Markdown. The
+plugin records a change fingerprint per block in `anki-sync-state.json`,
+alongside native item timestamps. Edits to unrelated paragraphs or changes
+in card order leave existing cards alone.
 An unavailable file or malformed or duplicate card markers stop sync before
 deletions. Download the file or repair the markers in Source mode, then retry.
 
@@ -243,9 +244,34 @@ The toolbar has two Anki controls:
 - **Sync cards to Anki** uses the Anki icon and runs the manual sync flow. It still shows the diff confirmation dialog before writing to Anki.
 - **Automatic Anki sync** uses a switch icon. The grey switch means automatic sync is off, and the green switch means it is on.
 
-When automatic sync is on, Zotero item, tag, and collection membership changes schedule a silent sync after a 10-second debounce, including matching data-layer changes pulled down from Zotero on another device. Saving a tagged Markdown attachment in Scholar Sketch also schedules a sync. For changes made outside Zotero, run a manual sync if the file edit produces no Zotero notification. The plugin updates local Anki first and then calls AnkiConnect's AnkiWeb sync action. It saves `anki-sync-state.json` only after both steps succeed, so if Anki is closed, AnkiConnect is unavailable, or AnkiWeb sync needs user action, the same pending changes can be retried later.
+With automatic sync on, the plugin checks for card changes **10 seconds after
+the last relevant event**. All of these events share the same timer.
 
-Automatic sync requires Zotero and Anki to be open, AnkiConnect to be reachable on `localhost` at the configured plugin port (`8765` by default), and Anki to already be signed in to AnkiWeb. If a sync fails, the plugin logs the error without showing a modal alert and retries while automatic sync remains on.
+- Zotero starts with automatic sync enabled, or you turn it on.
+- Relevant items, tags, or collection memberships change locally or through Zotero sync.
+- Scholar Sketch saves a Markdown attachment tagged `card`.
+- Zotero downloads a Markdown attachment tagged `card`. This catches WebDAV
+  downloads that arrive after the item's metadata has already synced.
+- Zotero finishes syncing. This checks saved Markdown even if Zotero sent no
+  item change or file download notification.
+
+If nothing changed, the check ends locally without contacting Anki. Otherwise,
+the plugin updates local Anki, requests an AnkiWeb sync through AnkiConnect,
+and saves `anki-sync-state.json` after both steps succeed. Failed automatic
+syncs are logged silently and retried after 60 seconds while automatic sync
+is on. A new event replaces a pending retry with the usual 10-second wait.
+
+### Using an always-on server
+
+Enable automatic Anki sync on one machine. Keep Zotero and Anki open there,
+sign in to AnkiWeb, and make sure AnkiConnect is reachable on `localhost`
+at the configured port (default `8765`). Set Zotero to download attachment
+files **at sync time** so edits from other devices reach the server without
+opening each file.
+
+The plugin does not poll the filesystem. If you edit a file outside Zotero
+and no notification follows, run **Sync cards to Anki** or wait for the next
+Zotero sync to finish.
 
 ## Create a Card
 

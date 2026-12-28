@@ -12,6 +12,9 @@ import { ValidationDialog } from "./validationDialog";
 import { config } from "../../package.json";
 import { getPref, setPref } from "../utils/prefs";
 
+// Zotero emits these storage and sync events outside the zotero-types union.
+type AutoSyncEvent = _ZoteroTypes.Notifier.Event | "download" | "finish";
+
 interface SyncStats {
   newCardsUpdated: number;
 }
@@ -69,6 +72,8 @@ export class AnkiSyncManager {
   }
 
   shutdown(): void {
+    this.autoSyncEnabled = false;
+    this.autoSyncPending = false;
     this.clearAutoSyncTimer();
     this.clearRetryTimer();
 
@@ -133,6 +138,20 @@ export class AnkiSyncManager {
     }
   }
 
+  private async prepareAnki(progress?: ProgressReporter): Promise<void> {
+    progress?.update("Checking Anki connection...", 5);
+    if (!(await this.ankiConnector.testConnection())) {
+      throw new Error(
+        "Cannot connect to Anki. Make sure Anki is running with AnkiConnect installed.",
+      );
+    }
+
+    progress?.update("Preparing Anki deck...", 10);
+    await this.ankiConnector.ensureDeck();
+    progress?.update("Preparing Anki note type...", 15);
+    await this.ankiConnector.ensureNoteType();
+  }
+
   private async runSync(options: SyncOptions): Promise<boolean> {
     if (this.syncInProgress) {
       if (options.source === "auto") {
@@ -152,20 +171,11 @@ export class AnkiSyncManager {
     this.syncInProgress = true;
 
     try {
-      // Test Anki connection
-      options.progress?.update("Checking Anki connection...", 5);
-      const connected = await this.ankiConnector.testConnection();
-      if (!connected) {
-        throw new Error(
-          "Cannot connect to Anki. Make sure Anki is running with AnkiConnect installed.",
-        );
+      // Manual sync checks the connection up front. Automatic checks run on
+      // every Zotero sync finish, so defer Anki setup until there is a diff.
+      if (options.source === "manual") {
+        await this.prepareAnki(options.progress);
       }
-
-      // Ensure deck and note type exist
-      options.progress?.update("Preparing Anki deck...", 10);
-      await this.ankiConnector.ensureDeck();
-      options.progress?.update("Preparing Anki note type...", 15);
-      await this.ankiConnector.ensureNoteType();
 
       // Collect cards (incremental if possible)
       options.progress?.update("Collecting changed Zotero cards...", 20);
@@ -196,6 +206,10 @@ export class AnkiSyncManager {
           Zotero.alert(win, "Sync Complete", "No changes to sync.");
         }
         return true;
+      }
+
+      if (options.source === "auto") {
+        await this.prepareAnki();
       }
 
       // Show confirmation dialog
@@ -275,16 +289,10 @@ export class AnkiSyncManager {
 
     this.autoSyncNotifierID = Zotero.Notifier.registerObserver(
       {
-        notify: async (
-          event: _ZoteroTypes.Notifier.Event,
-          type: _ZoteroTypes.Notifier.Type,
-          ids: string[] | number[],
-          extraData: { [key: string]: any },
-        ) => {
-          await this.handleAutoSyncNotification(event, type, ids, extraData);
-        },
+        notify: (event, type, ids) =>
+          this.handleAutoSyncNotification(event, type, ids),
       },
-      ["item", "item-tag", "collection-item"],
+      ["item", "item-tag", "collection-item", "file", "sync"],
       `${config.addonRef}-auto-sync`,
     );
 
@@ -292,38 +300,41 @@ export class AnkiSyncManager {
   }
 
   private async handleAutoSyncNotification(
-    event: _ZoteroTypes.Notifier.Event,
+    event: AutoSyncEvent,
     type: _ZoteroTypes.Notifier.Type,
-    ids: string[] | number[],
-    _extraData: { [key: string]: any },
+    ids: string[] | number[] = [],
   ): Promise<void> {
     if (!this.autoSyncEnabled) {
       return;
     }
 
-    if (!this.isRelevantAutoSyncEvent(event, type)) {
-      return;
+    if (await this.shouldScheduleAutoSync(event, type, ids)) {
+      this.scheduleAutoSync(`${type}:${event}`);
     }
-
-    if (!(await this.shouldScheduleAutoSync(event, type, ids))) {
-      ztoolkit.log(`[AnkiSyncManager] Auto-sync skipped (${type}:${event})`);
-      return;
-    }
-
-    this.scheduleAutoSync(`${type}:${event}`);
   }
 
-  private isRelevantAutoSyncEvent(
-    event: _ZoteroTypes.Notifier.Event,
+  private async shouldScheduleAutoSync(
+    event: AutoSyncEvent,
     type: _ZoteroTypes.Notifier.Type,
-  ): boolean {
-    if (type === "item") {
+    ids: string[] | number[],
+  ): Promise<boolean> {
+    if (type === "sync") {
+      // Finish carries library IDs (possibly none). Check even if Zotero
+      // downloaded new file contents without a separate item or file event.
+      return event === "finish";
+    }
+
+    if (type === "file") {
       return (
-        event === "add" ||
-        event === "modify" ||
-        event === "delete" ||
-        event === "trash"
+        event === "download" && this.idsContainCardItems(ids, isMarkdownItem)
       );
+    }
+
+    if (type === "item") {
+      if (event === "add" || event === "modify") {
+        return this.idsContainCardItems(ids, this.isCardProducingItem);
+      }
+      return event === "delete" || event === "trash";
     }
 
     if (type === "item-tag") {
@@ -347,20 +358,9 @@ export class AnkiSyncManager {
     return false;
   }
 
-  private async shouldScheduleAutoSync(
-    event: _ZoteroTypes.Notifier.Event,
-    type: _ZoteroTypes.Notifier.Type,
-    ids: string[] | number[],
-  ): Promise<boolean> {
-    if (type === "item" && (event === "add" || event === "modify")) {
-      return await this.idsContainCardItems(ids);
-    }
-
-    return true;
-  }
-
   private async idsContainCardItems(
     ids: string[] | number[],
+    matches: (item: Zotero.Item) => boolean,
   ): Promise<boolean> {
     for (const id of ids) {
       const itemID = typeof id === "number" ? id : Number(id);
@@ -369,15 +369,7 @@ export class AnkiSyncManager {
       }
 
       const item = await Zotero.Items.getAsync(itemID);
-      if (!item) {
-        continue;
-      }
-
-      if (!this.isCardProducingItem(item)) {
-        continue;
-      }
-
-      if (this.itemHasCardTag(item)) {
+      if (item && matches(item) && this.itemHasCardTag(item)) {
         return true;
       }
     }
@@ -416,6 +408,8 @@ export class AnkiSyncManager {
     }
 
     this.autoSyncPending = true;
+    // A fresh event supersedes any retry that could fire inside this debounce.
+    this.clearRetryTimer();
     this.clearAutoSyncTimer();
     this.autoSyncTimer = setTimeout(() => {
       this.autoSyncTimer = null;
@@ -635,18 +629,7 @@ export class AnkiSyncManager {
     );
 
     try {
-      progress.update("Checking Anki connection...", 5);
-      const connected = await this.ankiConnector.testConnection();
-      if (!connected) {
-        throw new Error(
-          "Cannot connect to Anki. Make sure Anki is running with AnkiConnect installed.",
-        );
-      }
-
-      progress.update("Preparing Anki deck...", 10);
-      await this.ankiConnector.ensureDeck();
-      progress.update("Preparing Anki note type...", 15);
-      await this.ankiConnector.ensureNoteType();
+      await this.prepareAnki(progress);
 
       progress.update("Collecting Zotero cards...", 20);
       const parseResult = await this.collector.collectAllCards(

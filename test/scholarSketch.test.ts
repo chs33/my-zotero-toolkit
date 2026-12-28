@@ -80,6 +80,30 @@ describe("Scholar Sketch in MyToolkit", function () {
     );
   });
 
+  it("receives Markdown downloads and sync completion through Zotero's notifier", async function () {
+    const { markdown } = (Zotero as any).ScholarSketch.api;
+    const manager = (Zotero as any).MyUtil.data.syncManager;
+    const { itemID } = await markdown.create({ initialContent: "Question?" });
+    const enabled = manager.isAutoSyncEnabled();
+    const schedule = manager.scheduleAutoSync;
+    const reasons: string[] = [];
+    try {
+      const item = Zotero.Items.get(itemID);
+      item.addTag("card");
+      await item.saveTx();
+      // Observe the running plugin without changing preferences or calling Anki.
+      manager.scheduleAutoSync = (reason: string) => reasons.push(reason);
+      manager.autoSyncEnabled = true;
+      await (Zotero.Notifier as any).trigger("download", "file", itemID);
+      await (Zotero.Notifier as any).trigger("finish", "sync", []);
+      assert.includeMembers(reasons, ["file:download", "sync:finish"]);
+    } finally {
+      manager.autoSyncEnabled = enabled;
+      manager.scheduleAutoSync = schedule;
+      await Zotero.DB.executeTransaction(() => markdown.trash(itemID));
+    }
+  });
+
   it("restores the library Markdown editor on reselection and saves only edited siblings", async function () {
     const win = Zotero.getMainWindow();
     const pane = win.ZoteroPane;
