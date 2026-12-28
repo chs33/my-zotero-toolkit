@@ -128,6 +128,11 @@ test("exact selection round trips inline, multiline and CRLF without touching su
     assert.equal(patch(value, cardEdit(value, card, null)), text);
     const preview = renderMarkdownCore(value, "", { reviewSourceLines: true });
     assert.match(preview, /data-zmd-anki="id"/);
+    assert.match(preview, /background-color:currentColor/);
+    assert.match(
+      preview,
+      /mask:url\('chrome:\/\/myutil\/content\/icons\/anki\.png'/,
+    );
     assert.doesNotMatch(preview, /<img|<!--|&lt;!--/);
     assert.match(preview, /text/);
     assert.doesNotMatch(renderMarkdownCore(value), /question=|<button|delta/);

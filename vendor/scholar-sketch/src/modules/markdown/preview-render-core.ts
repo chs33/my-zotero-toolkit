@@ -1,4 +1,5 @@
 import { cardMarker } from "./anki-cards";
+import { iconAnki } from "./icons";
 import MarkdownIt from "markdown-it";
 import { diagramImageStyle, svgDiagram } from "./svg-diagram";
 import { configureMath } from "./math";
@@ -143,7 +144,7 @@ md.renderer.rules.zmd_html_table = (tokens, index, _options, env) => {
 function renderCardMarker(marker: NonNullable<ReturnType<typeof cardMarker>>, interactive: boolean) {
   if (!interactive || !marker.id) return "";
   const title = escapeHtml(marker.question || "Edit Anki card");
-  return `<button type="button" data-zmd-anki="${marker.id}" title="${title}" aria-label="Edit Anki card" style="background:none;border:0;font:inherit;cursor:pointer;padding:0 4px">🃏</button>`;
+  return `<button type="button" data-zmd-anki="${marker.id}" title="${title}" aria-label="Edit Anki card" style="background:none;border:0;font:inherit;color:inherit;cursor:pointer;padding:0 4px">${iconAnki()}</button>`;
 }
 
 md.inline.ruler.before("html_inline", "zmd_card", (state, silent) => {

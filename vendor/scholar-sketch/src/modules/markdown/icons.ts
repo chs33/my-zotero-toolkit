@@ -4,6 +4,11 @@
  */
 
 import { config } from "../../../package.json";
+import { config as toolkit } from "../../../../../package.json";
+
+// Use the toolbar icon's outline as a mask, including inside the editor iframe.
+export const iconAnki = () =>
+  `<span aria-hidden="true" style="display:inline-block;width:1em;height:1em;vertical-align:-0.15em;pointer-events:none;background-color:currentColor;mask:url('chrome://${toolkit.addonRef}/content/icons/anki.png') center/contain no-repeat"></span>`;
 
 function iconAsset(name: string): string {
   return `<span class="zmd-icon" style="--zmd-icon-url: url('chrome://${config.addonRef}/content/icons/markdown/${name}.svg')" aria-hidden="true"></span>`;

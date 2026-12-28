@@ -120,15 +120,17 @@ ordinary research notes around the passages you want to study.
    following unordered list, including nested bullets. For a cloze, place the
    cursor in the paragraph containing `{{...}}`. For a custom range, select it.
 2. Press **Ctrl+Shift+K** on Windows or Linux, or **Cmd+Shift+K** on macOS.
-   You can also use **🃏** in the selection popup in a Markdown tab.
+   You can also select text in a Markdown tab and click the **Anki icon** in
+   the popup.
 3. Check the passage in the dialog. Leave **Question** blank for Q&A or cloze.
    To use the entire passage as an answer, type a question. Click **Create**.
 4. Save the attachment. Scholar Sketch adds the Zotero tag `card` when you add
    a card. All blocks in the attachment share its tags and deck routing.
    Use the normal manual or automatic Anki sync.
 
-Hover over **🃏** to see a stored question. Click the icon or use the shortcut
-inside a card to edit the question. Edit the passage directly in the note.
+Hover over the **Anki icon** beside a card to see its stored question.
+Click the icon or use the shortcut inside a card to edit the question.
+Edit the passage directly in the note.
 **Remove card** keeps the passage and removes its markers and stored question.
 The next sync deletes that Anki note, including its review history. Removing
 the attachment's `card` tag deletes **all** its synced notes from Anki on the next sync.

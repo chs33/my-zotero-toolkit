@@ -3,7 +3,7 @@ import type {
   ReadingTranslationServices,
 } from "./reading-translation";
 import type { EditorTextSelection } from "./editor-protocol";
-import { iconAnnotation, iconMore, iconReset, iconTranslate } from "./icons";
+import { iconAnki, iconAnnotation, iconMore, iconReset, iconTranslate } from "./icons";
 import { moveMenuFocus } from "../../utils/menu-keyboard";
 
 interface PreviewSelectionSnapshot {
@@ -155,7 +155,8 @@ export function mountReadingSelectionPopup(options: {
   if (options.makeCard) {
     const button = element<HTMLButtonElement>("button", "zmd-make-card");
     button.type = "button";
-    button.textContent = "🃏";
+    button.style.fontSize = "18px";
+    button.innerHTML = iconAnki();
     button.title = "Make or edit Anki card";
     button.setAttribute("aria-label", button.title);
     button.onclick = () => {

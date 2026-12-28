@@ -12,6 +12,7 @@ import {
   cardEdit,
   type CardRange,
 } from "../modules/markdown/anki-cards";
+import { iconAnki } from "../modules/markdown/icons";
 
 const enabled = Facet.define<boolean, boolean>({
   combine: (values) => values.includes(true),
@@ -48,9 +49,9 @@ class CardButton extends WidgetType {
     button.className = "zmd-anki-card";
     button.title = this.title;
     button.setAttribute("aria-label", "Edit Anki card: " + this.title);
-    button.textContent = "🃏";
+    button.innerHTML = iconAnki();
     button.style.cssText =
-      "font:inherit;cursor:pointer;border:0;background:none;padding:0 4px;vertical-align:baseline";
+      "font:inherit;color:inherit;cursor:pointer;border:0;background:none;padding:0 4px;vertical-align:baseline";
     button.onmousedown = (event) => event.preventDefault();
     button.onclick = () => {
       const from = view.posAtDOM(button);

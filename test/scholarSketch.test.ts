@@ -936,6 +936,20 @@ describe("Scholar Sketch in MyToolkit", function () {
       const content = doc.querySelector<HTMLElement>(".cm-content")!;
       const buttons = () =>
         content.querySelectorAll<HTMLButtonElement>(".zmd-anki-card");
+      const checkIcon = (button: HTMLButtonElement) => {
+        const icon = button.querySelector<HTMLElement>('[aria-hidden="true"]')!;
+        const view = icon.ownerDocument.defaultView!;
+        const style = view.getComputedStyle(icon);
+        assert.isAbove(icon.clientWidth, 0);
+        assert.equal(
+          style.backgroundColor,
+          view.getComputedStyle(button).color,
+        );
+        assert.include(
+          style.maskImage,
+          `chrome://${config.addonRef}/content/icons/anki.png`,
+        );
+      };
       const input = () =>
         doc.querySelector<HTMLInputElement>("dialog.zmd-anki-dialog input");
       const submit = () =>
@@ -945,6 +959,7 @@ describe("Scholar Sketch in MyToolkit", function () {
           )!
           .click();
       await until(() => buttons().length === 1, "missing live card icon");
+      checkIcon(buttons()[0]);
       win.focus();
       frame.focus();
       content.focus();
@@ -1035,6 +1050,7 @@ describe("Scholar Sketch in MyToolkit", function () {
           win.document.querySelectorAll<HTMLButtonElement>(".zmd-make-card"),
         ).find((button) => button.clientWidth > 0);
       await until(make, "selection popup missing the Anki action");
+      checkIcon(make()!);
       make()!.click();
       await until(input, "selection did not open the card dialog");
       input()!.value = "Which word?";
