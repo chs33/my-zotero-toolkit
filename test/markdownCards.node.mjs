@@ -41,6 +41,7 @@ const {
   cardTarget,
   renderMarkdownCore,
   markdownPassage,
+  selectionWords,
   collectMarkdownCards,
   ItemCollector,
   DiffCalculator,
@@ -137,6 +138,63 @@ test("exact selection round trips inline, multiline and CRLF without touching su
     assert.match(preview, /text/);
     assert.doesNotMatch(renderMarkdownCore(value), /question=|<button|delta/);
   }
+});
+
+test("rendered clozes keep formatting, source selections and Anki fields", async () => {
+  const prompt = "A {{**call**}} gives the right to {{c2::buy::verb}}.";
+  doc = "<!-- card:choice -->\r\n" + prompt + "\r\n<!-- /card -->";
+  const reading = renderMarkdownCore(doc, "", { reviewSourceLines: true });
+  assert.match(reading, /data-zmd-anki="choice"/);
+  assert.match(reading, /data-zmd-source-lines="1:2"/);
+  for (const html of [reading, renderMarkdownCore(doc)]) {
+    assert.match(html, /A <strong>call<\/strong> gives the right to buy\./);
+    assert.doesNotMatch(html, /\{\{|\}\}|c2::|verb/);
+  }
+  const quote = "A call gives the right to buy.";
+  const hit = markdownPassage(doc, quote);
+  assert.equal(doc.slice(hit.from, hit.to), prompt);
+  assert.equal(selectionWords(doc, hit.from, hit.to), quote);
+  const [card] = await collectMarkdownCards(item);
+  assert.equal(card.question, prompt);
+  const fields = await new AnkiConnector().formatCard(card);
+  assert.ok(fields.text.includes("{{c1::<strong>call</strong>}}"));
+  assert.ok(fields.text.includes("{{c2::buy::verb}}"));
+});
+
+test("only cloze prompts lose their markers in rendered Markdown", () => {
+  const source = [
+    "Outside {{literal}}. <!-- card:a -->{{inline}}<!-- /card --> {{after}}",
+    "",
+    "<!-- card:b -->",
+    "Use {{value}} with `{{code}}` and $x^{{n}}$.",
+    "- {{extra}}",
+    "<!-- /card -->",
+    "",
+    '<!-- card:c question="What?" -->',
+    "{{answer}}",
+    "<!-- /card -->",
+    "",
+    "<!-- card:d -->",
+    "```",
+    "{{example}}",
+    "```",
+    "<!-- /card -->",
+    "",
+    "<!-- card:e -->",
+    "{{- item}}",
+    "<!-- /card -->",
+  ].join("\n");
+  const html = renderMarkdownCore(source);
+  assert.ok(html.includes("Outside {{literal}}. inline {{after}}"));
+  assert.ok(html.includes("Use value with <code>{{code}}</code>"));
+  assert.ok(html.includes("<p>- item</p>"));
+  for (const word of ["n", "extra", "answer", "example"])
+    assert.ok(html.includes("{{" + word + "}}"), html);
+  assert.ok(
+    renderMarkdownCore("<!-- card:x -->\n{{unfinished}}").includes(
+      "{{unfinished}}",
+    ),
+  );
 });
 
 test("trailing line breaks stay outside selections and undo preserves paragraph boundaries", () => {

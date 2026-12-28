@@ -1,19 +1,15 @@
 import { Facet, StateField, type EditorState } from "@codemirror/state";
+import { Decoration, EditorView, WidgetType, keymap } from "@codemirror/view";
 import {
-  Decoration,
-  EditorView,
-  WidgetType,
-  keymap,
-  type DecorationSet,
-} from "@codemirror/view";
-import {
-  ankiBlocks,
+  previewCards,
   cardTarget,
   cardEdit,
   type CardRange,
 } from "../modules/markdown/anki-cards";
 import { iconAnki } from "../modules/markdown/icons";
 import { ankiDialogCSS } from "./anki-dialog-style";
+import { activeLinesFromSelection } from "./live-preview/active-lines";
+import { liveEditing } from "./live-preview/plugin";
 
 const enabled = Facet.define<boolean, boolean>({
   combine: (values) => values.includes(true),
@@ -21,6 +17,29 @@ const enabled = Facet.define<boolean, boolean>({
 
 export const ankiControls = [
   enabled.of(true),
+  EditorView.inputHandler.of((view, from, to, text) => {
+    if (text !== "{" && text !== "{{") return false;
+    const { selection, readOnly } = view.state;
+    if (
+      readOnly ||
+      view.compositionStarted ||
+      from !== selection.main.from ||
+      to !== selection.main.to ||
+      selection.ranges.some((range) => range.empty)
+    )
+      return false;
+
+    // Insert at the edges so the same text stays selected for the second "{".
+    view.dispatch({
+      changes: selection.ranges.flatMap((range) => [
+        { from: range.from, insert: text },
+        { from: range.to, insert: "}".repeat(text.length) },
+      ]),
+      userEvent: "input.type",
+      scrollIntoView: true,
+    });
+    return true;
+  }),
   keymap.of([
     {
       key: "Mod-Shift-k",
@@ -63,35 +82,53 @@ class CardButton extends WidgetType {
 }
 
 function decorate(state: EditorState) {
-  if (!state.facet(enabled)) return Decoration.none;
+  if (!state.facet(enabled)) return { markers: Decoration.none, clozes: [] };
   const source = state.doc.toString();
-  try {
-    const ranges = ankiBlocks(source).flatMap((card) => {
-      const label =
-        card.question ||
-        source.slice(card.body.from, card.body.to).trim().split("\n")[0];
-      return [
-        Decoration.replace({ widget: new CardButton(card.id, label) }).range(
-          card.from,
-          card.body.from,
-        ),
-        Decoration.replace({}).range(card.body.to, card.to),
-      ];
-    });
-    return Decoration.set(ranges, true);
-  } catch {
-    // While markers are incomplete keep the source visible and editable.
-    return Decoration.none;
-  }
+  const { cards, clozes } = previewCards(source);
+  const ranges = cards.flatMap((card) => {
+    const label =
+      card.question ||
+      source.slice(card.body.from, card.body.to).trim().split("\n")[0];
+    return [
+      Decoration.replace({ widget: new CardButton(card.id, label) }).range(
+        card.from,
+        card.body.from,
+      ),
+      Decoration.replace({}).range(card.body.to, card.to),
+    ];
+  });
+  return { markers: Decoration.set(ranges, true), clozes };
 }
 
-export const ankiDecorations = StateField.define<DecorationSet>({
+export const ankiDecorations = StateField.define<ReturnType<typeof decorate>>({
   create: decorate,
   update: (value, transaction) =>
     transaction.docChanged ? decorate(transaction.state) : value,
   provide: (field) => [
-    EditorView.decorations.from(field),
-    EditorView.atomicRanges.of((view) => view.state.field(field)),
+    EditorView.decorations.from(field, (value) => value.markers),
+    EditorView.atomicRanges.of((view) => view.state.field(field).markers),
+    // Only the card comments are atomic. Edit clozes like other inline syntax.
+    EditorView.decorations.compute(
+      [field, "selection", liveEditing],
+      (state) => {
+        const { clozes } = state.field(field);
+        if (!clozes.length) return Decoration.none;
+        const { from, to } = state.selection.main;
+        const active = state.field(liveEditing)
+          ? activeLinesFromSelection(state.doc, from, to)
+          : null;
+        const syntax = Decoration.mark({ class: "zmd-lp-syntax" });
+        const hidden = Decoration.replace({});
+        return Decoration.set(
+          clozes.map(({ from, to }) =>
+            (active?.has(state.doc.lineAt(from).number)
+              ? syntax
+              : hidden
+            ).range(from, to),
+          ),
+        );
+      },
+    ),
   ],
 });
 

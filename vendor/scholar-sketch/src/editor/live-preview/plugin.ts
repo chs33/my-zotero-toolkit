@@ -90,7 +90,7 @@ export const setLiveTableSelection = StateEffect.define<TableSelection>();
 // CodeMirror retains its selection on blur. Track whether to show Markdown
 // syntax separately so we can render the block without moving the caret.
 const setLiveEditing = StateEffect.define<boolean>();
-const liveEditing = StateField.define<boolean>({
+export const liveEditing = StateField.define<boolean>({
   create: () => true,
   update(value, transaction) {
     for (const effect of transaction.effects)
@@ -967,6 +967,8 @@ export function buildBlockDecorations(
     if (tableRow) {
       const rowClasses = ["zmd-lp-table-row", `zmd-lp-table-${tableRow.kind}`];
       if (tableRow.isLast) rowClasses.push("zmd-lp-table-last-row");
+      if (lineNumber === structure.trailingTable?.row)
+        rowClasses.push("zmd-lp-table-end");
       ranges.push(
         Decoration.line({
           attributes: {
@@ -984,6 +986,17 @@ export function buildBlockDecorations(
     if (tableDelimiterLines.has(lineNumber)) {
       ranges.push(
         Decoration.line({ class: "zmd-lp-table-delimiter" }).range(line.from),
+      );
+      continue;
+    }
+    if (
+      structure.trailingTable &&
+      lineNumber === structure.trailingTable.end + 1
+    ) {
+      ranges.push(
+        Decoration.line({ class: "zmd-lp-table-gap zmd-lp-prose-break" }).range(
+          line.from,
+        ),
       );
       continue;
     }
@@ -1221,11 +1234,20 @@ function buildStructure(state: EditorState) {
     }
   }
   const tableLines = new Map<number, Set<number>>();
+  const tableDelimiterLines = new Set<number>();
   for (const row of tableRows.values()) {
+    if (row.kind === "header") tableDelimiterLines.add(row.line + 1);
     const entries = tableLines.get(row.tableFrom) ?? new Set<number>();
     entries.add(row.line);
     tableLines.set(row.tableFrom, entries);
   }
+  // A header-only table ends on its hidden delimiter, one line after the
+  // visible row. Keep both positions so clicks and pastes use the same exit.
+  let end = lines.length;
+  while (end && !lines[end - 1].trim()) end--;
+  const row = tableDelimiterLines.has(end) ? end - 1 : end;
+  const trailingTable =
+    tableRows.get(row)?.isLast && !fm.has(row) ? { row, end } : null;
   const widgetLines = new Set([
     ...markers.tasks.keys(),
     ...markers.rules.keys(),
@@ -1248,11 +1270,8 @@ function buildStructure(state: EditorState) {
     mathLines,
     tableRows,
     tableLines,
-    tableDelimiterLines: new Set(
-      [...tableRows.values()]
-        .filter((row) => row.kind === "header")
-        .map((row) => row.line + 1),
-    ),
+    tableDelimiterLines,
+    trailingTable,
     markers,
     references,
     imageLines,
@@ -1986,6 +2005,55 @@ export function buildLivePreviewDecorations(
   return Decoration.set(ranges, true);
 }
 
+// GFM treats even plain text on the line directly after a table as a row.
+// Reuse any trailing blank lines and leave one empty line before the caret.
+function paragraphAfterTable(
+  state: EditorState,
+  end: number,
+  pasteEnd?: number,
+) {
+  const { doc } = state;
+  const paragraph = end + 2;
+  const to = doc.lines >= paragraph ? doc.line(paragraph).from : doc.length;
+  const from = pasteEnd ?? to;
+  const missing = Math.max(0, paragraph - doc.lines);
+  const insert = doc.sliceString(from, to) + "\n".repeat(missing);
+  // Include reused line breaks in the insertion, then remove their originals.
+  // CodeMirror maps the redo cursor to the end of that insertion.
+  return {
+    changes: [
+      { from, insert },
+      { from, to },
+    ],
+    selection: { anchor: from + insert.length },
+  };
+}
+
+const finishPastedTable = EditorState.transactionFilter.of((tr) => {
+  if (
+    !tr.isUserEvent("input.paste") ||
+    !tr.docChanged ||
+    tr.startState.readOnly ||
+    !tr.startState.facet(EditorView.editable) ||
+    tr.newSelection.ranges.length !== 1 ||
+    !tr.newSelection.main.empty
+  )
+    return tr;
+  // Only a multiline paste ending at a line boundary can finish a table.
+  const { head } = tr.newSelection.main;
+  const line = tr.newDoc.lineAt(head);
+  if (head !== line.to || line.from <= tr.startState.selection.main.from)
+    return tr;
+  const table = tr.state.field(liveStructure).trailingTable;
+  if (!table || line.number < table.end || line.number > table.end + 1)
+    return tr;
+  // Keep the paste, separator and cursor movement in one undo step.
+  return [
+    tr,
+    { sequential: true, ...paragraphAfterTable(tr.state, table.end, head) },
+  ];
+});
+
 function isPageMargin(view: EditorView, event: MouseEvent): boolean {
   const { scrollDOM, contentDOM } = view;
   const target = event.target as HTMLElement;
@@ -2040,21 +2108,54 @@ class LivePreviewPlugin {
       this.tableSelection,
     );
     // Capture before CodeMirror starts moving the cursor on mousedown.
-    view.scrollDOM.addEventListener("mousedown", this.onMarginMouseDown, true);
+    view.scrollDOM.addEventListener("mousedown", this.onPageMouseDown, true);
   }
 
-  private readonly onMarginMouseDown = (event: MouseEvent) => {
+  private readonly onPageMouseDown = (event: MouseEvent) => {
     if (
       event.defaultPrevented ||
       event.button !== 0 ||
       event.ctrlKey ||
       event.metaKey ||
       event.altKey ||
-      event.shiftKey ||
-      !isPageMargin(this.view, event)
+      event.shiftKey
     )
       return;
-    if (this.leaveEditing()) event.preventDefault();
+    if (isPageMargin(this.view, event)) {
+      if (this.leaveEditing()) event.preventDefault();
+      return;
+    }
+
+    const { view } = this;
+    const { state, contentDOM } = view;
+    const table = state.field(liveStructure).trailingTable;
+    if (
+      !table ||
+      state.readOnly ||
+      !state.facet(EditorView.editable) ||
+      this.composing ||
+      view.compositionStarted
+    )
+      return;
+
+    const target = event.target as HTMLElement;
+    if (target === contentDOM) {
+      // When there is already a paragraph line, let CodeMirror place the
+      // cursor normally in the space below the document.
+      if (state.doc.lines >= table.end + 2) return;
+      const row = contentDOM.querySelector(".zmd-lp-table-end");
+      if (!row || event.clientY < row.getBoundingClientRect().bottom) return;
+    } else if (
+      !target.classList.contains("zmd-lp-table-end") &&
+      !target.closest(".zmd-lp-table-gap")
+    )
+      return;
+    event.preventDefault();
+    view.dispatch({
+      ...paragraphAfterTable(state, table.end),
+      scrollIntoView: true,
+    });
+    view.focus();
   };
 
   leaveEditing(): boolean {
@@ -2248,7 +2349,7 @@ class LivePreviewPlugin {
     this.destroyed = true;
     this.view.scrollDOM.removeEventListener(
       "mousedown",
-      this.onMarginMouseDown,
+      this.onPageMouseDown,
       true,
     );
     this.clearComposing();
@@ -2430,6 +2531,7 @@ export function livePreviewPlugin(): Extension {
   return [
     liveEditing,
     liveStructure,
+    finishPastedTable,
     livePreviewMathDecorations,
     livePreviewMermaidDecorations,
     livePreviewHtmlTableDecorations,

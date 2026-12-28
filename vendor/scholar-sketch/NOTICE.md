@@ -16,6 +16,8 @@ MyToolkit modifications, December 2026
 - Restored the Markdown editor when reselecting a library attachment, skipped
   unchanged sidebar saves, and made Escape and side margin clicks render
   the active block.
+- Made it possible to continue writing below a final Markdown table by
+  typing after a paste or clicking below the last row.
 - Added Markdown Anki card authoring, reading and editing controls, attachment
   tagging on save and navigation to a specific card block.
 

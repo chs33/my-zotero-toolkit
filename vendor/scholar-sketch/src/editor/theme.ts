@@ -430,6 +430,13 @@ function createLivePreviewStyles(
       height: liveGeometry.tableEdgeSize,
       borderTop: "0",
     },
+    // Leave the space below the final row available for starting a paragraph.
+    ".zmd-lp-table-end .zmd-lp-table-edge-action.is-row": {
+      left: "auto",
+      right: "0",
+      width: liveGeometry.tableEdgeSize,
+      opacity: "0.7",
+    },
     ".zmd-lp-table-edge-action.is-column .zmd-lp-table-edge-glyph": {
       position: "absolute",
       left: "50%",

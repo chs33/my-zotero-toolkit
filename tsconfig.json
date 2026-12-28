@@ -5,6 +5,7 @@
     "src",
     "typings",
     "vendor/zotero-passages",
+    "vendor/scholar-sketch/src/editor/live-preview/math-syntax.ts",
     "vendor/scholar-sketch/src/modules/markdown/anki-cards.ts",
     "vendor/scholar-sketch/src/modules/markdown/note-lines.ts",
     "vendor/scholar-sketch/src/modules/markdown/images/html.ts",

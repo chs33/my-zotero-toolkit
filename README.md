@@ -24,6 +24,9 @@ active at startup. Both use the same Scholar Sketch preferences and data.
   pane. Double-click to open it separately. In live editing mode, press
   **Esc** or click either blank side margin to hide the cursor and render
   the current block. Click back into the note to resume editing.
+- Paste a Markdown table at the end of a note in live editing mode and keep
+  typing to start a paragraph. You can also click below the last row to
+  write there. Use the **+** at the bottom right to add a row.
 - Choose **Scholar Sketch → New Whiteboard…** and drag papers or annotations
   onto the board. You can also create slide decks from a board outline.
 - Use **Help → Scholar Sketch: Create Example Whiteboard** for a tutorial.
@@ -116,6 +119,9 @@ upstream runtime, attribution, and build adaptations.
 Open a Markdown attachment in the bundled Scholar Sketch editor. Keep writing
 ordinary research notes around the passages you want to study.
 
+To mark a cloze, select text in Live Preview or Source mode and type `{{`.
+For example, selecting `memory` and typing `{{` gives you `{{memory}}`.
+
 1. Place the cursor in a question paragraph to include that paragraph and the
    following unordered list, including nested bullets. For a cloze, place the
    cursor in the paragraph containing `{{...}}`. For a custom range, select it.
@@ -131,6 +137,12 @@ ordinary research notes around the passages you want to study.
 Hover over the **Anki icon** beside a card to see its stored question.
 Click the icon or use the shortcut inside a card to edit the question.
 Edit the passage directly in the note.
+
+In Reading mode and on inactive lines in Live Preview, clozes show just their
+text. Both `{{buy}}` and `{{c2::buy::verb}}` appear as “buy”. Edit the line or
+switch to Source mode to see the full syntax. In Live Preview, press **Escape**
+to render the line again.
+
 **Remove card** keeps the passage and removes its markers and stored question.
 The next sync deletes that Anki note, including its review history. Removing
 the attachment's `card` tag deletes **all** its synced notes from Anki on the next sync.

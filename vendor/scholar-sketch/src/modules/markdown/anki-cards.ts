@@ -1,4 +1,5 @@
 import { GFM, parser } from "@lezer/markdown";
+import { parseMathRanges } from "../../editor/live-preview/math-syntax";
 import { frontmatterBounds } from "./note-lines";
 import { decodeImageAttribute } from "./images/html";
 
@@ -106,6 +107,92 @@ export function ankiBlocks(source: string): AnkiBlock[] {
   if (pending)
     throw new Error(`Missing closing marker for Anki card "${pending.id}".`);
   return result;
+}
+
+/** Presentation only. Keep source offsets for edits, selections and links. */
+export function previewCards(source: string) {
+  let cards: AnkiBlock[];
+  try {
+    cards = ankiBlocks(source);
+  } catch {
+    // Leave incomplete cards editable without disrupting the rest of the note.
+    cards = [];
+  }
+  const clozes: CardRange[] = [];
+  for (const { question, body } of cards) {
+    // A stored question makes the whole passage an answer. Otherwise only
+    // the first Markdown block is the prompt, as in the Anki export.
+    if (question) continue;
+    const text = source.slice(body.from, body.to);
+    if (!text.includes("{{")) continue;
+    const tree = markdown.parse(text);
+    const first = tree.topNode.firstChild;
+    if (!first || first.name === "BulletList") continue;
+    const prompt = text.slice(0, first.to);
+    const literal: CardRange[] = [];
+    tree.iterate({
+      to: first.to,
+      enter(node) {
+        if (
+          /^(?:InlineCode|FencedCode|CodeBlock|URL|LinkTitle|LinkReference|Image|HTMLTag|HTMLBlock|Comment|CommentBlock)$/.test(
+            node.name,
+          ) ||
+          (node.name === "Escape" && prompt[node.from + 1] === "{")
+        ) {
+          literal.push({ from: node.from, to: node.to });
+          return false;
+        }
+      },
+    });
+    const protectedRanges = literal
+      .concat(parseMathRanges(prompt, literal))
+      .sort((a, b) => a.from - b.from);
+    // Check the delimiters in source order so a long prompt with lots of
+    // inline code doesn't rescan every literal for each cloze.
+    let index = 0;
+    const isLiteral = (pos: number) => {
+      while (protectedRanges[index]?.to <= pos) index++;
+      return protectedRanges[index]?.from <= pos;
+    };
+    for (const match of prompt.matchAll(/\{\{([^{}\r\n]+)\}\}/g)) {
+      const start = match.index!;
+      const end = start + match[0].length;
+      if (isLiteral(start)) continue;
+      const content = match[1].replace(/^\s*(?:c[1-9]\d*::\s*)?/i, "");
+      const from = end - 2 - content.length;
+      const hint = content.indexOf("::");
+      const answer =
+        hint < 0 || isLiteral(from + hint) ? content : content.slice(0, hint);
+      const to = from + answer.trimEnd().length;
+      if (from === to || isLiteral(end - 1)) continue;
+      clozes.push(
+        { from: body.from + start, to: body.from + from },
+        { from: body.from + to, to: body.from + end },
+      );
+    }
+  }
+  return { cards, clozes };
+}
+
+/** Filter ordered source spans without shifting the offsets of visible text. */
+export function skipClozeMarkers(
+  source: string,
+  emit: (from: number, to: number) => void,
+) {
+  if (!source.includes("{{")) return emit;
+  const { clozes } = previewCards(source);
+  let index = 0;
+  return (from: number, to: number) => {
+    while (clozes[index]?.to <= from) index++;
+    while (clozes[index]?.from < to) {
+      const marker = clozes[index];
+      if (from < marker.from) emit(from, marker.from);
+      if (marker.to > to) return;
+      from = marker.to;
+      index++;
+    }
+    if (from < to) emit(from, to);
+  };
 }
 
 /** Cursor mode uses a whole paragraph and its adjacent unordered list. */

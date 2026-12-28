@@ -176,11 +176,65 @@ describe("Scholar Sketch in MyToolkit", function () {
     }
   });
 
+  it("wraps a multiline Markdown selection in cloze braces as they are typed", async function () {
+    const win = Zotero.getMainWindow();
+    const { markdown } = (Zotero as any).ScholarSketch.api;
+    const { itemID } = await markdown.create({
+      initialContent: "Before several\nwords after.",
+    });
+    const { tabID } = await markdown.openTab(itemID);
+    try {
+      const frame = await waitForEditor(
+        ".zotero-markdown-editor-host .zmd-codemirror-iframe",
+        ".cm-content",
+      );
+      const doc = frame.contentDocument!;
+      const content = doc.querySelector<HTMLElement>(".cm-content")!;
+      win.focus();
+      frame.focus();
+      content.focus();
+      const [first, last] = content.querySelectorAll(".cm-line");
+      const selection = doc.getSelection()!;
+      selection.setBaseAndExtent(last.firstChild!, 5, first.firstChild!, 7);
+      await until(
+        () => doc.querySelector(".cm-selectionBackground"),
+        "editor did not pick up the selection",
+      );
+      for (const braces of ["{", "{{"]) {
+        doc.execCommand("insertText", false, "{");
+        await until(
+          () => content.textContent?.includes("Before " + braces + "several"),
+          "typing " + braces + " lost the selected words",
+        );
+      }
+      await markdown.flush(itemID);
+      assert.equal(
+        (await markdown.read(itemID)).content,
+        "Before {{several\nwords}} after.",
+      );
+
+      selection.collapseToEnd();
+      await until(
+        () => !doc.querySelector(".cm-selectionBackground"),
+        "selection did not collapse",
+      );
+      doc.execCommand("insertText", false, "{");
+      await until(
+        () => content.textContent?.includes("words{}} after."),
+        "an empty selection should insert just the typed brace",
+      );
+    } finally {
+      await markdown.closeTab(tabID);
+      await Zotero.DB.executeTransaction(() => markdown.trash(itemID));
+      await Zotero.Items.get(itemID).eraseTx();
+    }
+  });
+
   it("renders the active Markdown block on Escape and reopens it for editing", async function () {
     const win = Zotero.getMainWindow();
     const { markdown } = (Zotero as any).ScholarSketch.api;
     const initialContent =
-      "**Hello** [link](https://example.org) $x$\n\n$$\ny^2\n$$";
+      "**Hello** [link](https://example.org) $x$ <!-- card:test -->{{one}} and {{c2::two}}<!-- /card -->\n\n$$\ny^2\n$$";
     const { itemID } = await markdown.create({ initialContent });
     const { tabID } = await markdown.openTab(itemID);
     try {
@@ -208,6 +262,7 @@ describe("Scholar Sketch in MyToolkit", function () {
           content.querySelector(".zmd-lp-syntax"),
         "missing source",
       );
+      assert.include(content.textContent!, "{{one}} and {{c2::two}}");
       escape();
       await until(
         () =>
@@ -218,6 +273,13 @@ describe("Scholar Sketch in MyToolkit", function () {
       assert.notExists(content.querySelector(".zmd-lp-syntax"));
       assert.notInclude(content.textContent!, "https://");
       assert.notInclude(content.textContent!, "**");
+      assert.include(content.textContent!, "one and two");
+      assert.notInclude(content.textContent!, "{{");
+      content.focus();
+      await until(
+        () => content.textContent?.includes("{{one}} and {{c2::two}}"),
+        "refocusing the line did not restore cloze syntax",
+      );
       content.querySelector(".zmd-lp-math-display")!.dispatchEvent(
         new win.MouseEvent("mousedown", {
           button: 0,
@@ -230,6 +292,7 @@ describe("Scholar Sketch in MyToolkit", function () {
           doc.activeElement === content && content.textContent?.includes("$$"),
         "clicking the rendered formula did not restore editing",
       );
+      assert.include(content.textContent!, "one and two");
       escape();
       await until(
         () =>
@@ -294,6 +357,150 @@ describe("Scholar Sketch in MyToolkit", function () {
         }
       }
       assert.equal((await markdown.read(itemID)).content, initialContent);
+    } finally {
+      await markdown.closeTab(tabID);
+      await Zotero.DB.executeTransaction(() => markdown.trash(itemID));
+      await Zotero.Items.get(itemID).eraseTx();
+    }
+  });
+
+  async function checkTablePaste(
+    initialContent: string,
+    table: string,
+    checkRedo = false,
+  ) {
+    const win = Zotero.getMainWindow();
+    const { markdown } = (Zotero as any).ScholarSketch.api;
+    const { itemID } = await markdown.create({ initialContent });
+    const { tabID } = await markdown.openTab(itemID);
+    try {
+      const frame = await waitForEditor(
+        ".zotero-markdown-editor-host .zmd-codemirror-iframe",
+        ".cm-content",
+      );
+      const doc = frame.contentDocument!;
+      const content = doc.querySelector<HTMLElement>(".cm-content")!;
+      win.focus();
+      frame.focus();
+      content.focus();
+      const paste = new win.ClipboardEvent("paste", {
+        bubbles: true,
+        cancelable: true,
+      });
+      paste.clipboardData!.setData("text/plain", table);
+      content.dispatchEvent(paste);
+      await until(
+        () => content.querySelector(".zmd-lp-table-last-row"),
+        "paste did not render a table",
+      );
+      if (checkRedo) {
+        for (const inputType of ["historyUndo", "historyRedo"]) {
+          content.dispatchEvent(
+            new win.InputEvent("beforeinput", {
+              inputType,
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
+          await until(
+            () =>
+              !!content.querySelector(".zmd-lp-table-last-row") ===
+              (inputType === "historyRedo"),
+            inputType + " did not toggle the whole table",
+          );
+        }
+      }
+      doc.execCommand("insertText", false, "After");
+      await until(
+        () => content.lastElementChild?.textContent === "After",
+        "typing after paste stayed in the table",
+      );
+      await markdown.flush(itemID);
+      assert.equal((await markdown.read(itemID)).content, table + "\n\nAfter");
+    } finally {
+      await markdown.closeTab(tabID);
+      await Zotero.DB.executeTransaction(() => markdown.trash(itemID));
+      await Zotero.Items.get(itemID).eraseTx();
+    }
+  }
+
+  it("keeps typing after a pasted Markdown table outside the table", async function () {
+    await checkTablePaste("", "| A | B |\n| --- | --- |\n| 1 | 2 |");
+  });
+
+  it("reuses a trailing line break and restores the paragraph on redo", async function () {
+    await checkTablePaste("\n", "A | B\n--- | ---", true);
+  });
+
+  it("starts a paragraph below a final table and reserves + for adding rows", async function () {
+    const win = Zotero.getMainWindow();
+    const { markdown } = (Zotero as any).ScholarSketch.api;
+    const table = "A | B\n--- | ---\n1 | 2";
+    const { itemID } = await markdown.create({ initialContent: table });
+    const { tabID } = await markdown.openTab(itemID);
+    try {
+      const frame = await waitForEditor(
+        ".zotero-markdown-editor-host .zmd-codemirror-iframe",
+        ".zmd-lp-table-last-row",
+      );
+      const doc = frame.contentDocument!;
+      const content = doc.querySelector<HTMLElement>(".cm-content")!;
+      win.focus();
+      frame.focus();
+      const click = (x: number, y: number) => {
+        const rect = frame.getBoundingClientRect();
+        for (const type of ["mousedown", "mouseup"])
+          win.windowUtils.sendMouseEvent(
+            type,
+            rect.left + x,
+            rect.top + y,
+            0,
+            1,
+            0,
+          );
+      };
+      const row = content.querySelector(".zmd-lp-table-last-row")!;
+      const cell = row
+        .querySelector(".zmd-lp-table-cell")!
+        .getBoundingClientRect();
+      const x = cell.left + cell.width / 2;
+      click(x, row.getBoundingClientRect().bottom + 40);
+      await until(
+        () =>
+          doc.activeElement === content &&
+          content.querySelectorAll(".cm-line").length === 5,
+        "clicking the blank page below the table did not start a paragraph",
+      );
+      await markdown.flush(itemID);
+      assert.equal((await markdown.read(itemID)).content, table + "\n\n");
+      // Clicking directly under a cell used to trigger the full-width +.
+      click(x, cell.bottom + 5);
+      assert.lengthOf(content.querySelectorAll(".zmd-lp-table-row"), 2);
+      const button = content
+        .querySelector(".zmd-lp-table-edge-action.is-row")!
+        .getBoundingClientRect();
+      assert.isAtLeast(button.top, cell.bottom - 1);
+      click(button.left + button.width / 2, button.top + button.height / 2);
+      await until(
+        () => content.querySelectorAll(".zmd-lp-table-row").length === 3,
+        "the add-row button did not insert a row",
+      );
+      const last = content.querySelector(".zmd-lp-table-last-row")!;
+      click(x, last.getBoundingClientRect().bottom + 5);
+      await until(
+        () => doc.activeElement === content,
+        "editor did not regain focus",
+      );
+      doc.execCommand("insertText", false, "After");
+      await until(
+        () => content.lastElementChild?.textContent === "After",
+        "clicking the separator put the text in a table cell",
+      );
+      await markdown.flush(itemID);
+      assert.equal(
+        (await markdown.read(itemID)).content,
+        "| A | B |\n| --- | --- |\n| 1 | 2 |\n|  |  |\n\nAfter",
+      );
     } finally {
       await markdown.closeTab(tabID);
       await Zotero.DB.executeTransaction(() => markdown.trash(itemID));

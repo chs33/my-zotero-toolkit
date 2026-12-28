@@ -1,5 +1,6 @@
 import { parser, Strikethrough } from "@lezer/markdown";
 import { fold } from "../../../../zotero-passages/zotero/quote";
+import { skipClozeMarkers } from "./anki-cards";
 
 const markdown = parser.configure([Strikethrough]);
 const syntax = new Set([
@@ -9,7 +10,8 @@ const syntax = new Set([
 ]);
 
 /** Project visible words onto UTF-16 source indices. Code content stays literal. */
-function spans(source: string, emit: (from: number, to: number) => void) {
+function spans(source: string, output: (from: number, to: number) => void) {
+  const emit = skipClozeMarkers(source, output);
   const front = /^---\r?\n[\s\S]*?\r?\n(?:---|\.\.\.)(?:\r?\n|$)/.exec(source);
   let cursor = front?.[0].length ?? 0;
   markdown.parse(source).iterate({

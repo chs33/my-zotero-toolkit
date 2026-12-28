@@ -1,4 +1,5 @@
-import { cardMarker } from "./anki-cards";
+import { cardMarker, skipClozeMarkers } from "./anki-cards";
+import { linesOf } from "./note-lines";
 import { iconAnki } from "./icons";
 import MarkdownIt from "markdown-it";
 import { diagramImageStyle, svgDiagram } from "./svg-diagram";
@@ -157,6 +158,35 @@ md.inline.ruler.before("html_inline", "zmd_card", (state, silent) => {
 });
 md.renderer.rules.zmd_card = (tokens, index, _options, env) =>
   renderCardMarker(tokens[index].meta, !!env?.reviewSourceLines);
+
+// Hide cloze syntax after block parsing so e.g. {{- item}} stays a paragraph.
+// Inline tokens can omit a heading, quote or list prefix on each source line.
+md.core.ruler.before("inline", "zmd_clozes", (state) => {
+  if (!state.src.includes("{{") || !state.src.includes("<!--")) return;
+  const lines = linesOf(state.src);
+  let visible = "";
+  const append = skipClozeMarkers(state.src, (from, to) => {
+    visible += state.src.slice(from, to);
+  });
+  for (const token of state.tokens) {
+    if (token.type !== "inline" || !token.map || !token.content.includes("{{"))
+      continue;
+    const first = token.map[0];
+    token.content = token.content
+      .split("\n")
+      .map((text, index) => {
+        if (!text.includes("{{")) return text;
+        const line = lines[first + index];
+        const offset = line?.text.indexOf(text) ?? -1;
+        if (offset < 0) return text;
+        const from = line.start + offset;
+        visible = "";
+        append(from, from + text.length);
+        return visible;
+      })
+      .join("\n");
+  }
+});
 
 // Keep unsupported HTML comment source intact so a table within it cannot
 // interrupt the paragraph and become an active table block.
