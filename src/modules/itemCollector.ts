@@ -1,6 +1,7 @@
 // src/modules/itemCollector.ts
 
 import { CardData, ParseResult } from "./types";
+import { collectMarkdownCards, isMarkdownItem } from "./markdownCards";
 import { CardParser } from "./cardParser";
 
 export class ItemCollector {
@@ -10,62 +11,45 @@ export class ItemCollector {
     this.parser = parser;
   }
 
-  /**
-   * Get all items with #card tag and extract cards (one per item)
-   * @param lastSyncTime - Only process items modified after this timestamp (0 = all)
-   */
+  /** Get all IDs and changed content from the same snapshot. A file can
+   * change without updating the attachment's Zotero dateModified. */
   async collectAllCards(
-    lastSyncTime: number = 0,
+    lastSyncTime = 0,
     onProgress?: (completed: number, total: number) => void,
   ): Promise<ParseResult> {
-    const allCards: CardData[] = [];
-    const itemUpdates = new Map<string, string>();
-
+    const cards: CardData[] = [];
+    const currentIds = new Set<string>();
     const search = new Zotero.Search();
     search.addCondition("tag", "is", "card");
-
-    // Performance optimization: only get items modified since last sync
-    if (lastSyncTime > 0) {
-      // Zotero stores dateModified in SQL datetime format
-      const lastSyncDate = new Date(lastSyncTime)
-        .toISOString()
-        .replace("T", " ")
-        .substring(0, 19);
-      search.addCondition("dateModified", "isAfter", lastSyncDate);
-      ztoolkit.log(
-        `[ItemCollector] Incremental sync: only items modified after ${lastSyncDate}`,
-      );
-    }
-
     const itemIds = await search.search();
-
-    ztoolkit.log(
-      `[ItemCollector] Found ${itemIds.length} items with #card tag`,
-    );
-
-    if (itemIds.length === 0) {
-      onProgress?.(0, 0);
-    }
-
+    const since = new Date(lastSyncTime)
+      .toISOString()
+      .slice(0, 19)
+      .replace("T", " ");
+    if (!itemIds.length) onProgress?.(0, 0);
     let completed = 0;
     for (const itemId of itemIds) {
       const item = await Zotero.Items.getAsync(itemId);
-      if (item) {
-        const card = await this.processItem(item);
-        if (card) {
-          allCards.push(card);
+      if (!item) throw new Error(`Cannot read tagged Zotero item ${itemId}.`);
+      if (isMarkdownItem(item)) {
+        for (const card of await collectMarkdownCards(item)) {
+          cards.push(card);
+          currentIds.add(card.id);
+        }
+      } else if (item.isAnnotation() || item.isNote()) {
+        currentIds.add(item.key);
+        if (!lastSyncTime || !item.dateModified || item.dateModified >= since) {
+          const card = await this.processItem(item);
+          if (card) cards.push(card);
         }
       }
-
-      completed++;
-      onProgress?.(completed, itemIds.length);
+      onProgress?.(++completed, itemIds.length);
     }
-
-    ztoolkit.log(`[ItemCollector] Total cards collected: ${allCards.length}`);
-    return { cards: allCards, itemUpdates };
+    return { cards, currentIds };
   }
+
   /**
-   * Process a single item - one item = one card
+   * Native notes and annotations each produce a single Anki note.
    */
   private async processItem(item: any): Promise<CardData | null> {
     let content = "";
@@ -105,15 +89,5 @@ export class ItemCollector {
       itemKey: item.key,
       lastModified,
     };
-  }
-
-  /**
-   * No longer needed - we don't write back!
-   */
-  async updateItemContent(itemKey: string, content: string): Promise<void> {
-    // Do nothing - we never modify the original content
-    ztoolkit.log(
-      `[ItemCollector] Skipping writeback (not needed with one-card-per-item)`,
-    );
   }
 }

@@ -228,7 +228,7 @@ const RESERVED_INSERT_SHORTCUTS = new Set([
     "P",
     "O",
   ].map((key) => `accel,${key}`),
-  ...["G", "Z", "I", "T"].map((key) => `accel,shift,${key}`),
+  ...["G", "Z", "I", "T", "K"].map((key) => `accel,shift,${key}`),
   ...Array.from({ length: 9 }, (_, index) => `accel,${index + 1}`),
   ...[1, 2, 3].map((level) => `accel,alt,${level}`),
 ]);

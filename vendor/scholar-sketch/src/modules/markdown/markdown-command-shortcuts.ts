@@ -138,7 +138,7 @@ export function markdownCommandBindings(
 const RESERVED = [
   "accel,alt,shift,I",
   ...["A", "C", "X", "V", "W", "Q", "P", "O"].map((key) => `accel,${key}`),
-  ...["I", "T"].map((key) => `accel,shift,${key}`),
+  ...["I", "T", "K"].map((key) => `accel,shift,${key}`),
   ...Array.from({ length: 9 }, (_, i) => `accel,${i + 1}`),
 ];
 export type MarkdownShortcutProblem =

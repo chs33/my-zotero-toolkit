@@ -153,6 +153,8 @@ import {
 } from "./link-preview";
 import { createLinkPreviewContentLoader } from "./link-preview-content";
 import { hydrateNoteEmbeds } from "./note-embeds";
+import { ankiBlocks } from "./anki-cards";
+import { toEditorText } from "./editor-protocol";
 import { markdownPassage, selectionWords } from "./passage-text";
 import { revealPreviewPassage } from "./passage-preview";
 import { mountReadingSelectionPopup } from "./reading-selection-popup";
@@ -1465,6 +1467,20 @@ function mountEditorUI(
       return target.source === "preview" ? target.text :
         selectionWords(session.editor?.getValue() ?? content, target.from, target.to);
     },
+    makeCard: item.isEditable() ? target => {
+      const editor = session.editor;
+      if (!editor) return;
+      const source = toEditorText(editor.getValue());
+      const range = target.source === "editor"
+        ? source.slice(target.from, target.to) === target.text ? target : null
+        : markdownPassage(source, target.text);
+      if (!range) {
+        session.win.alert("Select this passage in the editor so its exact Markdown boundaries are clear.");
+        return;
+      }
+      if (session.mode === "preview") setMode(session, "live");
+      editor.ankiCard(range.from, range.to);
+    } : undefined,
     copyPassage(text, markdown) {
       (Zotero as any).MyUtil?.api?.passages?.copy(item, text, markdown);
     },
@@ -1554,6 +1570,21 @@ function mountEditorUI(
   };
   const handlePreviewClick = (host: HTMLElement, event: Event) => {
     const target = event.target as Element | null;
+    const id = target?.closest?.("[data-zmd-anki]")?.getAttribute("data-zmd-anki");
+    if (id && session.editor && item.isEditable()) {
+      event.preventDefault();
+      try {
+        const source = toEditorText(session.editor.getValue());
+        const card = ankiBlocks(source).find(block => block.id === id);
+        if (card) {
+          if (session.mode === "preview") setMode(session, "live");
+          session.editor.ankiCard(card.body.from, card.body.to);
+        }
+      } catch (error) {
+        session.win.alert(String(error));
+      }
+      return;
+    }
     if (searchTag(target)) {
       event.preventDefault();
       return;
@@ -1639,6 +1670,7 @@ function mountEditorUI(
   applyModeVisibility(session, "live");
 
   session.editor = createMarkdownEditor(view.editorHost, {
+    ankiCards: true,
     libraryID: item.libraryID,
     doc: content ?? "",
     topInset:
@@ -1879,11 +1911,21 @@ export function activePassage(win: _ZoteroTypes.MainWindow) {
   };
 }
 
+export async function openCardBlock(
+  item: Zotero.Item,
+  block: string,
+  win: _ZoteroTypes.MainWindow,
+  current: () => boolean = () => true,
+) {
+  return openPassage(item, "", win, current, block);
+}
+
 export async function openPassage(
   item: Zotero.Item,
   quote: string,
   win: _ZoteroTypes.MainWindow,
   current: () => boolean = () => true,
+  block?: string,
 ) {
   const main = win?.Zotero_Tabs ? win : Zotero.getMainWindow();
   const id = await openMarkdownTab(item, { win: main, shouldOpen: current });
@@ -1891,9 +1933,20 @@ export async function openPassage(
   if (!session?.editor) return "unavailable";
   await session.documentSyncRefresh;
   if (!current() || session.closing || !session.isActive()) return "opened";
-  const hit = markdownPassage(session.editor.getValue(), quote);
+  const source = toEditorText(session.editor.getValue());
+  let hit;
+  if (block) {
+    try {
+      hit = ankiBlocks(source).find(card => "card-" + card.id === block)?.body;
+    } catch {
+      // Never guess a passage when the markers are malformed or duplicated.
+      return "opened";
+    }
+  } else {
+    hit = markdownPassage(source, quote);
+  }
   if (!hit) return "opened";
-  if (session.mode === "preview" && session.view &&
+  if (!block && session.mode === "preview" && session.view &&
       revealPreviewPassage(session.view.previewEl, quote)) return "matched";
   if (session.mode === "preview") setMode(session, "live");
   session.editor.revealPosition(hit.from, hit.to);

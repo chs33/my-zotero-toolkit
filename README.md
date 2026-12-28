@@ -1,6 +1,6 @@
 # My Zotero → Anki Toolkit
 
-This project is a Zotero plugin that collects tagged notes/annotations and keeps Anki cards in sync through AnkiConnect. It tracks sync state, detects card changes, and updates the native cloze-backed “Zotero” note type with a clean card layout (parent bubble, inline/bulk code styling, math-friendly fonts, etc.).
+This project is a Zotero plugin that collects tagged notes, annotations and Markdown card blocks and keeps Anki cards in sync through AnkiConnect. It tracks sync state, detects card changes, and updates the native cloze-backed “Zotero” note type with a clean card layout (parent bubble, inline/bulk code styling, math-friendly fonts, etc.).
 
 ## Installation
 
@@ -22,8 +22,8 @@ active at startup. Both use the same Scholar Sketch preferences and data.
   paper first to attach the note to it. Type `[[` to link notes and papers.
 - Single-click a Markdown attachment in the library to edit it in the right
   pane. Double-click to open it separately. In live editing mode, press
-  **Esc** to hide the cursor and render the current block. Click back into
-  the note to resume editing.
+  **Esc** or click either blank side margin to hide the cursor and render
+  the current block. Click back into the note to resume editing.
 - Choose **Scholar Sketch → New Whiteboard…** and drag papers or annotations
   onto the board. You can also create slide decks from a board outline.
 - Use **Help → Scholar Sketch: Create Example Whiteboard** for a tutorial.
@@ -92,8 +92,9 @@ parent or collections. The card keeps its position, size, and connections.
 Undoing the conversion only restores the canvas card. The new note remains in
 Zotero. Cards with embedded files or references are excluded to avoid data loss.
 
-Markdown and whiteboard files are Zotero attachments. Anki sync continues to
-read tagged native notes and annotations.
+Markdown and whiteboard files are Zotero attachments. You can
+[make Anki cards from selected Markdown passages](#anki-cards-in-markdown-attachments).
+Whiteboard content stays out of Anki.
 
 ### Building from source
 
@@ -104,12 +105,94 @@ upstream runtime, attribution, and build adaptations.
 
 ## Workflow
 
-1. **Tag your Zotero content** – any note or annotation with the `#card` tag is considered a candidate. Only one card is produced per item.
-2. **Review the diff** – the confirm dialog summarizes new/changed/deleted cards before anything is sent to Anki.
-3. **AnkiConnect operations** – the target deck and note type are created or updated if missing, cards are upserted (existing `ZoteroCardID`s are updated, not duplicated), and deletions propagate.
-4. **State tracking** – `anki-sync-state.json` stores card IDs and last-modified timestamps so subsequent runs only fetch changed items.
-5. **Validate coverage** – use _Tools → Validate Cards in Anki_ at any time to confirm that every `#card` annotation/note already exists in Anki (missing items are summarized in a dialog).
-6. **Force a full update** – use _Tools → Update All Cards in Anki_ to upsert every current `#card` annotation/note, ignoring the last sync time.
+1. **Choose your cards.** Apply the Zotero tag `card` to a native note or annotation, or mark one or more passages in a Markdown attachment. Each native item or marked passage produces one Anki note.
+2. **Save and sync.** Click **Sync cards to Anki** and review the proposed additions, edits and deletions.
+3. **Keep review history.** AnkiConnect looks up each note by `ZoteroCardID` and updates existing notes in place. The plugin creates missing decks and the note type as needed.
+4. **Check coverage.** Use **Tools → Validate Cards in Anki** to find missing notes, including individual Markdown cards.
+5. **Refresh everything.** Use **Tools → Update All Cards in Anki** to send all current cards again, even if they appear unchanged.
+
+## Anki cards in Markdown attachments
+
+Open a Markdown attachment in the bundled Scholar Sketch editor. Keep writing
+ordinary research notes around the passages you want to study.
+
+1. Place the cursor in a question paragraph to include that paragraph and the
+   following unordered list, including nested bullets. For a cloze, place the
+   cursor in the paragraph containing `{{...}}`. For a custom range, select it.
+2. Press **Ctrl+Shift+K** on Windows or Linux, or **Cmd+Shift+K** on macOS.
+   You can also use **🃏** in the selection popup in a Markdown tab.
+3. Check the passage in the dialog. Leave **Question** blank for Q&A or cloze.
+   To use the entire passage as an answer, type a question. Click **Create**.
+4. Save the attachment. Scholar Sketch adds the Zotero tag `card` when you add
+   a card. All blocks in the attachment share its tags and deck routing.
+   Use the normal manual or automatic Anki sync.
+
+Hover over **🃏** to see a stored question. Click the icon or use the shortcut
+inside a card to edit the question. Edit the passage directly in the note.
+**Remove card** keeps the passage and removes its markers and stored question.
+The next sync deletes that Anki note, including its review history. Removing
+the attachment's `card` tag deletes **all** its synced notes from Anki on the next sync.
+Automatic sync applies deletions without a confirmation dialog.
+
+### What the Markdown file stores
+
+Switch to Source mode to see the comments. This example creates three
+independent Anki notes. Short IDs are used here for readability.
+
+```text
+# Options
+
+This introduction stays in my notes.
+
+<!-- card:a3f2 -->
+What does delta measure?
+- The change in option price per unit change in the underlying price.
+<!-- /card -->
+
+<!-- card:b7e1 question="How does gamma relate to delta?" -->
+Gamma measures how quickly delta changes as the underlying price moves.
+<!-- /card -->
+
+More research notes can go here.
+
+<!-- card:c8d4 -->
+A call option gives its holder the right to {{buy}} the underlying.
+<!-- /card -->
+```
+
+Each block keeps its ID when you edit or reorder it. Move both comments with
+the passage. When copying a card, create a new card from the body so it gets
+a new ID. Cards cannot overlap or nest. If you author the comments externally,
+give each ID 1–58 letters, digits or hyphens, starting with a letter or digit.
+IDs are case-insensitive. Escape double quotes in a stored question as
+`&quot;`. Add the Zotero tag `card` yourself when using an external editor.
+
+With a blank **Question** field, the first Markdown block is the prompt.
+The remaining blocks provide the answer, or extra context on a cloze.
+For an answer containing paragraphs, a table, code or display math, select the
+whole answer and type a question. The Anki renderer supports Markdown lists,
+tables, links, fenced code, MathJax and local PNG, JPEG, GIF and WebP images
+from the stored attachment's `assets/` directory. After replacing an image
+under the same filename, use **Update All Cards in Anki** to resend it.
+External images use their alternative text. If a reading-mode selection is ambiguous, select the passage
+in the editor. Use Source mode to adjust exact boundaries around formatting.
+
+### Returning to the passage from Anki
+
+Click **➡️** on the Anki note to open the attachment in Zotero and briefly
+highlight the marked text. The link identifies the block even if two passages
+have identical wording. For example, the first card above in attachment
+`ABCD1234` uses `zotero://open/library/items/ABCD1234?block=card-a3f2`.
+Group links use `zotero://open/groups/42/items/ABCD1234?block=card-a3f2`.
+The sync and validation dialogs also have an **Open source** link.
+Opening a link uses the editor's current text. A missing or ambiguous block
+leaves the attachment open without a highlight.
+
+The plugin scans saved Markdown on each sync. It records a change fingerprint
+per block in `anki-sync-state.json`, alongside native item timestamps. Edits
+to unrelated paragraphs or changes in card order leave existing cards alone.
+An unavailable file or malformed or duplicate card markers stop sync before
+deletions. Download the file or repair the markers in Source mode, then retry.
 
 ## Copy Collection and Item Links
 
@@ -160,13 +243,13 @@ The toolbar has two Anki controls:
 - **Sync cards to Anki** uses the Anki icon and runs the manual sync flow. It still shows the diff confirmation dialog before writing to Anki.
 - **Automatic Anki sync** uses a switch icon. The grey switch means automatic sync is off, and the green switch means it is on.
 
-When automatic sync is on, Zotero item, tag, and collection membership changes schedule a silent sync after a 10-second debounce, including matching data-layer changes pulled down from Zotero on another device. Item add/modify notifications are ignored unless the changed item is a note or annotation tagged `#card`; tag, collection, deletion, and trash notifications stay conservative so removed cards and deck-route changes still propagate. The plugin updates local Anki first and then calls AnkiConnect's AnkiWeb sync action. It saves `anki-sync-state.json` only after both steps succeed, so if Anki is closed, AnkiConnect is unavailable, or AnkiWeb sync needs user action, the same pending changes can be retried later.
+When automatic sync is on, Zotero item, tag, and collection membership changes schedule a silent sync after a 10-second debounce, including matching data-layer changes pulled down from Zotero on another device. Saving a tagged Markdown attachment in Scholar Sketch also schedules a sync. For changes made outside Zotero, run a manual sync if the file edit produces no Zotero notification. The plugin updates local Anki first and then calls AnkiConnect's AnkiWeb sync action. It saves `anki-sync-state.json` only after both steps succeed, so if Anki is closed, AnkiConnect is unavailable, or AnkiWeb sync needs user action, the same pending changes can be retried later.
 
 Automatic sync requires Zotero and Anki to be open, AnkiConnect to be reachable on `localhost` at the configured plugin port (`8765` by default), and Anki to already be signed in to AnkiWeb. If a sync fails, the plugin logs the error without showing a modal alert and retries while automatic sync remains on.
 
 ## Create a Card
 
-unordered list item signals the start of the answer to question, which is write at the beginning before unordered list item content
+In a native note or annotation, write the question first. Start an unordered list to begin the answer.
 
 The Anki note type is a single native cloze model named `Zotero`. Existing Q&A notes are converted to cloze cards internally: the question stays visible, and the answer is wrapped as a `c1` cloze.
 
@@ -218,7 +301,7 @@ The parser preserves Zotero’s rich content for notes and adds light markdown s
 - **Inline code** – Use backticks (`` `snippet` ``); rendered as a grey pill.
 - **Code blocks** – either triple backticks or Zotero’s `<pre>` blocks. Multi-line code renders in a single rounded bubble that spans the full block.
 
-### Card Start Marker
+### Card Start Marker for Native Notes and Annotations
 
 - A standalone `---` line starts card content for that note/annotation (three or more hyphens).
 - Everything above the first marker, and the marker itself, is ignored during card extraction. Keep personal comments or scratch text above it and the question/answer below it.
@@ -227,15 +310,16 @@ The parser preserves Zotero’s rich content for notes and adds light markdown s
 
 ## Tips & Limitations
 
-- Each Zotero item produces exactly one card. Split complex material into multiple notes/annotations if you need multiple QA pairs.
+- Native notes and annotations each produce one Anki note. A Markdown attachment can contain multiple independent Q&A or cloze notes. Numbered clozes can produce multiple review cards from one Anki note.
 
 - The Anki note type is “Zotero” and must be the plugin's cloze-backed model with fields `Text`, `Extra`, `ZoteroCardID`, and `ZoteroLink`. If you still have the old front/back `Zotero` note type, delete it in Anki before syncing. Decks are created automatically as needed, starting with `Default` unless a card or parent `deck/...` tag, a `1. Project` subcollection, or a `4. Archive` subcollection selects another deck. Customize styling in `src/modules/ankiConnector.ts` if you need different fonts/colors.
 
 ## Q&A
 
-Q: What if i move to a new computer and use this plugin first time on that computer(so i don't have anki-sync-state.json), what will happen if hit sync button?
+**What happens on a new computer without `anki-sync-state.json`?**
 
-A: it will create a new anki-sync-state.json with last sync time 0, and looking for all card-tagged note/annotation after 0, which means every thing, and treat them as all updated item and upsert them. So it is equivalently to full resync tot he anki.
+The first sync checks all tagged items and Markdown blocks. Matching
+`ZoteroCardID` values update existing Anki notes. Only missing notes are added.
 
 ## Publishing a Release
 

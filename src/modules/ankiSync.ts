@@ -1,7 +1,8 @@
 // src/modules/ankiSync.ts
 
-import { CardData, CardItemInfo, DiffResult, ParseResult } from "./types";
+import { CardData, CardItemInfo, DiffResult } from "./types";
 import { CardParser } from "./cardParser";
+import { collectMarkdownCards, isMarkdownItem } from "./markdownCards";
 import { ItemCollector } from "./itemCollector";
 import { DiffCalculator } from "./diffCalculator";
 import { StateManager } from "./stateManager";
@@ -82,6 +83,11 @@ export class AnkiSyncManager {
       }
       this.autoSyncNotifierID = null;
     }
+  }
+
+  // A subsequent Markdown save need not change any Zotero item fields.
+  markdownSaved(): void {
+    this.scheduleAutoSync("markdown-save");
   }
 
   isAutoSyncEnabled(): boolean {
@@ -169,26 +175,17 @@ export class AnkiSyncManager {
         (completed, total) => {
           options.progress?.update(
             `Collecting changed Zotero cards (${completed}/${total})...`,
-            this.scaleProgress(20, 40, completed, total),
+            this.scaleProgress(20, 52, completed, total),
           );
         },
       );
-
-      // Also need to check for deleted items
-      options.progress?.update("Checking for removed Zotero cards...", 42);
-      const allCardsMap = await this.getAllCardsMap((completed, total) => {
-        options.progress?.update(
-          `Checking current Zotero cards (${completed}/${total})...`,
-          this.scaleProgress(42, 52, completed, total),
-        );
-      });
 
       // Calculate diff
       options.progress?.update("Calculating sync changes...", 55);
       const diff = this.diffCalculator.calculate(
         parseResult.cards,
         this.stateManager.getState(),
-        allCardsMap,
+        parseResult.currentIds,
       );
 
       // Check if there are any changes
@@ -391,7 +388,8 @@ export class AnkiSyncManager {
   private isCardProducingItem(item: any): boolean {
     return (
       (typeof item.isAnnotation === "function" && item.isAnnotation()) ||
-      (typeof item.isNote === "function" && item.isNote())
+      (typeof item.isNote === "function" && item.isNote()) ||
+      isMarkdownItem(item)
     );
   }
 
@@ -590,7 +588,7 @@ export class AnkiSyncManager {
         Zotero.alert(
           win,
           "Validation Complete",
-          "No annotations or notes tagged with #card were found.",
+          "No cards found in tagged notes, annotations or Markdown attachments.",
         );
         return;
       }
@@ -612,7 +610,7 @@ export class AnkiSyncManager {
         Zotero.alert(
           win,
           "Validation Complete",
-          `All ${total} card-tagged annotations/notes have cards in Anki.`,
+          `Found all ${total} Zotero cards in Anki.`,
         );
         return;
       }
@@ -668,7 +666,7 @@ export class AnkiSyncManager {
         Zotero.alert(
           win,
           "Update Complete",
-          "No annotations or notes tagged with #card were found.",
+          "No cards found in tagged notes, annotations or Markdown attachments.",
         );
         return;
       }
@@ -690,7 +688,7 @@ export class AnkiSyncManager {
       Zotero.alert(
         win,
         "Update Complete",
-        `Updated all ${cards.length} card-tagged annotations/notes in Anki (${stats.added} added, ${stats.updated} updated).`,
+        `Updated all ${cards.length} Zotero cards in Anki (${stats.added} added, ${stats.updated} updated).`,
       );
     } catch (e) {
       progress.fail("Full update failed.");
@@ -701,35 +699,6 @@ export class AnkiSyncManager {
     } finally {
       progress.close();
     }
-  }
-
-  /**
-   * Get all current card IDs (to detect deletions)
-   */
-  private async getAllCardsMap(
-    onProgress?: (completed: number, total: number) => void,
-  ): Promise<Map<string, boolean>> {
-    const search = new Zotero.Search();
-    search.addCondition("tag", "is", "card");
-    const itemIds = await search.search();
-
-    const cardMap = new Map<string, boolean>();
-    if (itemIds.length === 0) {
-      onProgress?.(0, 0);
-    }
-
-    let completed = 0;
-    for (const itemId of itemIds) {
-      const item = await Zotero.Items.getAsync(itemId);
-      if (item) {
-        cardMap.set(item.key, true);
-      }
-
-      completed++;
-      onProgress?.(completed, itemIds.length);
-    }
-
-    return cardMap;
   }
 
   private async collectCardItemsForValidation(
@@ -747,7 +716,16 @@ export class AnkiSyncManager {
     let completed = 0;
     for (const itemId of itemIds) {
       const item = await Zotero.Items.getAsync(itemId);
-      if (item) {
+      if (isMarkdownItem(item)) {
+        for (const card of await collectMarkdownCards(item)) {
+          items.push({
+            key: card.id,
+            blockId: card.blockId,
+            label: this.truncateLabel(card.question),
+            itemId: item.id,
+          });
+        }
+      } else if (item && (item.isNote() || item.isAnnotation())) {
         items.push({
           key: item.key,
           label: this.describeCardItem(item),

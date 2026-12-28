@@ -221,6 +221,62 @@ describe("Scholar Sketch in MyToolkit", function () {
     }
   });
 
+  it("renders on either blank page margin and resumes editing on a text click", async function () {
+    const win = Zotero.getMainWindow();
+    const { markdown } = (Zotero as any).ScholarSketch.api;
+    const initialContent = "**Margin test**";
+    const { itemID } = await markdown.create({ initialContent });
+    const { tabID } = await markdown.openTab(itemID);
+    try {
+      const frame = await waitForEditor(
+        ".zotero-markdown-editor-host .zmd-codemirror-iframe",
+        ".cm-content",
+      );
+      const doc = frame.contentDocument!;
+      const content = doc.querySelector<HTMLElement>(".cm-content")!;
+      win.focus();
+      frame.focus();
+      content.focus();
+      const click = (x: number) => {
+        const frameRect = frame.getBoundingClientRect();
+        const line = content.querySelector(".cm-line")!.getBoundingClientRect();
+        const y = frameRect.top + line.top + line.height / 2;
+        for (const type of ["mousedown", "mouseup"])
+          win.windowUtils.sendMouseEvent(type, frameRect.left + x, y, 0, 1, 0);
+      };
+      // Exercise both the outer gutters and the line padding in a narrow pane.
+      for (const width of ["70%", "100%"]) {
+        content.style.maxWidth = width;
+        const scroller = doc.querySelector(".cm-scroller")!;
+        const rect = scroller.getBoundingClientRect();
+        for (const x of [rect.left + 5, rect.left + scroller.clientWidth - 5]) {
+          click(x);
+          await until(
+            () =>
+              doc.activeElement !== content &&
+              content.textContent === "Margin test",
+            `Margin click at ${x} left source visible at width ${width}`,
+          );
+          const text = content
+            .querySelector(".zmd-lp-strong")!
+            .getBoundingClientRect();
+          click(text.left + text.width / 2);
+          await until(
+            () =>
+              doc.activeElement === content &&
+              content.textContent === initialContent,
+            "Clicking the text did not resume editing",
+          );
+        }
+      }
+      assert.equal((await markdown.read(itemID)).content, initialContent);
+    } finally {
+      await markdown.closeTab(tabID);
+      await Zotero.DB.executeTransaction(() => markdown.trash(itemID));
+      await Zotero.Items.get(itemID).eraseTx();
+    }
+  });
+
   it("opens only one native editor and follows Zotero notifications without storing note bodies", async function () {
     const win = Zotero.getMainWindow();
     const { canvas } = (Zotero as any).ScholarSketch.api;
@@ -837,6 +893,144 @@ describe("Scholar Sketch in MyToolkit", function () {
       assert.equal(result.deck.slides[0].blocks[0].text, "Test slide");
     } finally {
       await parent.eraseTx();
+    }
+  });
+
+  it("creates, edits and removes a Markdown card and reveals the exact block", async function () {
+    const win = Zotero.getMainWindow();
+    const { markdown } = (Zotero as any).ScholarSketch.api;
+    const initialContent =
+      "Question?\n- Answer\n\nUnrelated notes.\n\n<!-- card:second -->\nQuestion?\n- Answer\n<!-- /card -->";
+    const { itemID } = await markdown.create({ initialContent });
+    const { tabID } = await markdown.openTab(itemID);
+    try {
+      const frame = await waitForEditor(
+        ".zotero-markdown-editor-host .zmd-codemirror-iframe",
+        ".cm-content",
+      );
+      const doc = frame.contentDocument!;
+      const content = doc.querySelector<HTMLElement>(".cm-content")!;
+      const buttons = () =>
+        content.querySelectorAll<HTMLButtonElement>(".zmd-anki-card");
+      const input = () =>
+        doc.querySelector<HTMLInputElement>("dialog.zmd-anki-dialog input");
+      const submit = () =>
+        doc
+          .querySelector<HTMLButtonElement>(
+            "dialog.zmd-anki-dialog button[type=submit]",
+          )!
+          .click();
+      await until(() => buttons().length === 1, "missing live card icon");
+      win.focus();
+      frame.focus();
+      content.focus();
+      content.dispatchEvent(
+        new win.KeyboardEvent("keydown", {
+          key: "K",
+          code: "KeyK",
+          keyCode: 75,
+          shiftKey: true,
+          ctrlKey: !Zotero.isMac,
+          metaKey: Zotero.isMac,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      await until(input, "shortcut did not open the card dialog");
+      submit();
+      await until(
+        () => !input() && buttons().length === 2,
+        "card was not created",
+      );
+      assert.notInclude(content.textContent!, "<!--");
+      await markdown.flush(itemID);
+      const item = Zotero.Items.get(itemID);
+      assert.isTrue(item.hasTag("card"));
+      const saved = (await markdown.read(itemID)).content;
+      assert.match(
+        saved,
+        /^<!-- card:[a-z0-9-]+ -->\nQuestion\?\n- Answer\n<!-- \/card -->\n\nUnrelated/,
+      );
+      const manager = (Zotero as any).MyUtil.data.syncManager;
+      const { cards } = await manager.collector.collectAllCards(0);
+      const pair = cards.filter((card: any) => card.itemKey === item.key);
+      assert.lengthOf(pair, 2);
+      const fields = await manager.ankiConnector.formatCard(pair[1]);
+      assert.include(fields.text, "{{c1::");
+      assert.include(fields.text, "<li>Answer</li>");
+      const link = await manager.ankiConnector.getZoteroLink(
+        item.key,
+        String(itemID),
+        pair[1].blockId,
+      );
+      const url = `zotero://open/library/items/${item.key}?block=card-second`;
+      assert.include(link, url);
+      assert.equal(
+        await (Zotero as any).MyUtil.api.passages.open(url, win),
+        "matched",
+      );
+      await until(
+        () => content.querySelector(".zmd-passage-flash"),
+        "passage was not highlighted",
+      );
+      const flash = content.querySelector(".zmd-passage-flash")!;
+      assert.isTrue(!!(buttons()[1].compareDocumentPosition(flash) & 4));
+      buttons()[0].click();
+      await until(input, "icon did not open the card dialog");
+      input()!.value = 'Why "this" answer?';
+      submit();
+      await until(
+        () => !input() && buttons()[0].title === 'Why "this" answer?',
+        "question did not change",
+      );
+      buttons()[0].click();
+      await until(input, "could not reopen the card");
+      doc
+        .querySelector<HTMLButtonElement>("dialog.zmd-anki-dialog button")!
+        .click();
+      await until(() => buttons().length === 1, "card was not removed");
+      await markdown.flush(itemID);
+      assert.equal((await markdown.read(itemID)).content, initialContent);
+
+      // Use the selection popup for a partial paragraph with a stored question.
+      const line = Array.from(content.querySelectorAll(".cm-line")).find(
+        (node) => node.textContent === "Unrelated notes.",
+      )!;
+      const text = line.firstChild!;
+      doc.getSelection()!.setBaseAndExtent(text, 0, text, 9);
+      await Zotero.Promise.delay(100);
+      content.dispatchEvent(
+        new win.KeyboardEvent("keyup", {
+          key: "ArrowRight",
+          shiftKey: true,
+          bubbles: true,
+        }),
+      );
+      const make = () =>
+        Array.from(
+          win.document.querySelectorAll<HTMLButtonElement>(".zmd-make-card"),
+        ).find((button) => button.clientWidth > 0);
+      await until(make, "selection popup missing the Anki action");
+      make()!.click();
+      await until(input, "selection did not open the card dialog");
+      input()!.value = "Which word?";
+      submit();
+      await until(
+        () => !input() && buttons().length === 2,
+        "selection card was not created",
+      );
+      await markdown.flush(itemID);
+      const selected = (
+        await manager.collector.collectAllCards(Date.now())
+      ).cards.find(
+        (card: any) =>
+          card.itemKey === item.key && card.question === "Which word?",
+      );
+      assert.equal(selected?.answer, "Unrelated");
+    } finally {
+      await markdown.closeTab(tabID);
+      await Zotero.DB.executeTransaction(() => markdown.trash(itemID));
+      await Zotero.Items.get(itemID).eraseTx();
     }
   });
 });

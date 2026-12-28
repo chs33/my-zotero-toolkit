@@ -9,10 +9,11 @@ export class DiffCalculator {
   calculate(
     currentCards: CardData[],
     syncState: SyncState,
-    allCardsMap?: Map<string, boolean>,
+    currentIds: ReadonlySet<string> = new Set(
+      currentCards.map((card) => card.id),
+    ),
   ): DiffResult {
     const diff: DiffResult = { new: [], modified: [], deleted: [] };
-    const currentCardIds = new Set(currentCards.map((c) => c.id));
 
     // Find new and modified cards
     for (const card of currentCards) {
@@ -21,27 +22,18 @@ export class DiffCalculator {
       if (!lastModified) {
         // New card
         diff.new.push(card);
-      } else if (lastModified < card.lastModified) {
+      } else if (
+        card.blockId
+          ? lastModified !== card.lastModified
+          : lastModified < card.lastModified
+      ) {
         // Modified card
         diff.modified.push(card);
       }
     }
 
-    // Find deleted cards
-    if (allCardsMap) {
-      // Use the full card map to detect deletions
-      for (const cardId in syncState.cards) {
-        if (!allCardsMap.has(cardId)) {
-          diff.deleted.push(cardId);
-        }
-      }
-    } else {
-      // Fallback: check against current cards (less accurate for incremental sync)
-      for (const cardId in syncState.cards) {
-        if (!currentCardIds.has(cardId)) {
-          diff.deleted.push(cardId);
-        }
-      }
+    for (const cardId of Object.keys(syncState.cards)) {
+      if (!currentIds.has(cardId)) diff.deleted.push(cardId);
     }
 
     return diff;

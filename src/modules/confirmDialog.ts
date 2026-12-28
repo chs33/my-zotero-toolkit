@@ -1,5 +1,6 @@
 // src/modules/confirmDialog.ts
 
+import { jumpToCard } from "./passages";
 import { CardData, DiffResult } from "./types";
 import { getAnkiConnectUrl } from "./ankiConnectConfig";
 declare const ztoolkit: any;
@@ -51,7 +52,11 @@ export class ConfirmDialog {
                   if (cardId) this.openAnkiBrowser(cardId);
                 } else {
                   const itemId = target.getAttribute("data-item-id");
-                  if (itemId) this.jumpToItem(parseInt(itemId));
+                  if (itemId)
+                    void jumpToCard(
+                      Number(itemId),
+                      target.getAttribute("data-block-id"),
+                    );
                 }
               }
             },
@@ -196,7 +201,7 @@ export class ConfirmDialog {
         parts.push(`
           <li class="card-new">
             <span class="card-question">${question}</span>
-            <a href="#" class="card-link" data-item-id="${card.itemId}">Jump to item</a>
+            <a href="#" class="card-link" data-item-id="${card.itemId}" data-block-id="${card.blockId ?? ""}">Open source</a>
           </li>
         `);
       });
@@ -221,7 +226,7 @@ export class ConfirmDialog {
         parts.push(`
           <li class="card-modified">
             <span class="card-question">${question}</span>
-            <a href="#" class="card-link" data-item-id="${card.itemId}">Jump to item</a>
+            <a href="#" class="card-link" data-item-id="${card.itemId}" data-block-id="${card.blockId ?? ""}">Open source</a>
           </li>
         `);
       });
@@ -264,24 +269,6 @@ export class ConfirmDialog {
     parts.push("</div>");
 
     return parts.join("\n");
-  }
-
-  /**
-   * Jump to item in Zotero
-   */
-  private jumpToItem(itemId: number) {
-    try {
-      ztoolkit.log(`[ConfirmDialog] Jumping to item ${itemId}`);
-      const zoteroPane = Zotero.getActiveZoteroPane();
-      if (zoteroPane) {
-        zoteroPane.selectItem(itemId);
-        ztoolkit.log(`[ConfirmDialog] Successfully jumped to item ${itemId}`);
-      } else {
-        ztoolkit.log("[ConfirmDialog] Could not get Zotero pane");
-      }
-    } catch (e) {
-      ztoolkit.log(`[ConfirmDialog] Error jumping to item: ${e}`);
-    }
   }
 
   /**

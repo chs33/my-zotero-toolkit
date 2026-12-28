@@ -948,6 +948,7 @@ class SidebarController {
     this.linkPreview = linkPreview;
     linkPreview.bindLinks(this.root);
     const editor = createMarkdownEditor(this.editorHost, {
+      ankiCards: true,
       libraryID: item.libraryID,
       channel: this.canvasCard
         ? `canvas-note-${this.controllerID}-${item.id}`

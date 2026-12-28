@@ -104,6 +104,7 @@ export interface MarkdownEditorHandle {
   importImage: () => void;
   wrapSelection: (before: string, after?: string) => void;
   prefixLine: (prefix: string) => void;
+  ankiCard: (from: number, to: number) => void;
   revealPosition: (position: number, end?: number) => void;
   showAgentRange: (range: EditorAgentRange | null) => void;
   setAgentDraft: (draft: EditorAgentDraft | null) => void;
@@ -157,6 +158,7 @@ type PendingCommand = Extract<
       | "command"
       | "wrapSelection"
       | "prefixLine"
+      | "ankiCard"
       | "revealPosition"
       | "showAgentRange"
       | "setAgentDraft"
@@ -218,6 +220,7 @@ export function createMarkdownEditor(
     viewState?: DocumentViewState;
     onViewState?: (state: DocumentViewState) => void;
     readOnly?: boolean;
+    ankiCards?: boolean;
     onChange?: (
       value: string,
       deletedImages: string[] | undefined,
@@ -634,6 +637,7 @@ export function createMarkdownEditor(
             doc: lastValue,
             viewState: options.viewState,
             readOnly,
+            ankiCards: options.ankiCards,
             annotationInsertion: Boolean(onInsertAnnotations),
             tableInsertion: Boolean(onInsertTable),
             insertShortcuts: readMarkdownInsertShortcuts(),
@@ -1258,6 +1262,13 @@ export function createMarkdownEditor(
         source: EDITOR_MESSAGE_SOURCE,
         type: "prefixLine",
         payload: { prefix },
+      });
+    },
+    ankiCard: (from, to) => {
+      if (!currentReadOnly && !composing) sendOrQueue({
+        source: EDITOR_MESSAGE_SOURCE,
+        type: "ankiCard",
+        payload: { from, to, rev: lastRevision },
       });
     },
     revealPosition: (position: number, end?: number) => {

@@ -14,7 +14,10 @@ MyToolkit modifications, December 2026
 - Added selection links and temporary passage navigation for PDF, EPUB,
   HTML and Markdown using the shared Zotero Agent citation module.
 - Restored the Markdown editor when reselecting a library attachment, skipped
-  unchanged sidebar saves, and added Escape to render the active block.
+  unchanged sidebar saves, and made Escape and side margin clicks render
+  the active block.
+- Added Markdown Anki card authoring, reading and editing controls, attachment
+  tagging on save and navigation to a specific card block.
 
 Source for the combined plugin is available in the
 [MyToolkit repository](https://github.com/chs33/my-zotero-toolkit).

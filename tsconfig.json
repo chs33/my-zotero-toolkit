@@ -1,6 +1,14 @@
 {
   "extends": "zotero-types/entries/sandbox/",
   "compilerOptions": { "allowImportingTsExtensions": true, "noEmit": true },
-  "include": ["src", "typings", "vendor/zotero-passages"],
+  "include": [
+    "src",
+    "typings",
+    "vendor/zotero-passages",
+    "vendor/scholar-sketch/src/modules/markdown/anki-cards.ts",
+    "vendor/scholar-sketch/src/modules/markdown/note-lines.ts",
+    "vendor/scholar-sketch/src/modules/markdown/images/html.ts",
+    "vendor/scholar-sketch/src/modules/markdown/images/reference.ts"
+  ],
   "exclude": ["build", "addon"]
 }

@@ -1,5 +1,6 @@
 // src/modules/validationDialog.ts
 
+import { jumpToCard } from "./passages";
 import { CardItemInfo } from "./types";
 
 declare const ztoolkit: any;
@@ -39,7 +40,10 @@ export class ValidationDialog {
                 e.preventDefault();
                 const itemId = target.getAttribute("data-item-id");
                 if (itemId) {
-                  this.jumpToItem(Number(itemId));
+                  void jumpToCard(
+                    Number(itemId),
+                    target.getAttribute("data-block-id"),
+                  );
                 }
               }
             },
@@ -130,10 +134,10 @@ export class ValidationDialog {
 
     parts.push('<div class="validation-dialog">');
     parts.push(
-      `<h2>${missing.length} of ${total} card-tagged annotations/notes are missing in Anki</h2>`,
+      `<h2>${missing.length} of ${total} Zotero cards are missing in Anki</h2>`,
     );
     parts.push(
-      "<p>Select a row to jump to the Zotero item and fix the card before re-running validation.</p>",
+      "<p>Open the source to check the card before running validation again.</p>",
     );
 
     parts.push("<ul>");
@@ -147,7 +151,7 @@ export class ValidationDialog {
             <span class="item-key">${key}</span>
           </div>
           <div class="item-row">
-            <a href="#" class="card-link" data-item-id="${item.itemId}">Jump to item</a>
+            <a href="#" class="card-link" data-item-id="${item.itemId}" data-block-id="${item.blockId ?? ""}">Open source</a>
           </div>
         </li>
       `);
@@ -156,19 +160,6 @@ export class ValidationDialog {
     parts.push("</div>");
 
     return parts.join("\n");
-  }
-
-  private jumpToItem(itemId: number) {
-    try {
-      const zoteroPane = Zotero.getActiveZoteroPane();
-      if (zoteroPane) {
-        zoteroPane.selectItem(itemId);
-      } else {
-        ztoolkit.log("[ValidationDialog] Could not get Zotero pane");
-      }
-    } catch (e) {
-      ztoolkit.log(`[ValidationDialog] Error jumping to item: ${e}`);
-    }
   }
 
   private escapeHtml(text: string): string {

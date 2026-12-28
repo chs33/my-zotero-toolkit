@@ -1,3 +1,4 @@
+import { ankiControls, ankiDecorations, editAnkiCard } from "./anki-card";
 import { vim } from "@replit/codemirror-vim";
 import {
   reportAgentInput,
@@ -1502,6 +1503,10 @@ function vimExtension(enabled: boolean): Extension {
   return enabled ? vim({ status: true }) : [];
 }
 
+function liveExtensions(mode: EditorMode): Extension {
+  return mode === "live" ? [livePreviewWhen(true), ankiDecorations] : [];
+}
+
 function buildExtensions(
   init: EditorInitPayload,
   disableLivePreview = false,
@@ -1521,6 +1526,7 @@ function buildExtensions(
   return [
     // Vim reads keys before every other keymap, as its docs require.
     vimCompartment.of(vimExtension(init.vimMode === true)),
+    init.ankiCards ? ankiControls : [],
     editorLinkHover((payload) => postToParent({ type: "linkHover", payload })),
     editorTextSelection({
       getRevision: () => runtime.docRev,
@@ -1636,7 +1642,7 @@ function buildExtensions(
       ),
     ]),
     liveCompartment.of(
-      disableLivePreview ? [] : livePreviewWhen(runtime.mode === "live"),
+      disableLivePreview ? [] : liveExtensions(runtime.mode),
     ),
     modeAttrCompartment.of(modeUiForMode(runtime.mode)),
     readOnlyCompartment.of(EditorState.readOnly.of(!!init.readOnly)),
@@ -1847,7 +1853,7 @@ function applyMode(mode: EditorMode) {
   runtime.mode = mode === "source" ? "source" : "live";
   runtime.view.dispatch({
     effects: [
-      liveCompartment.reconfigure(livePreviewWhen(runtime.mode === "live")),
+      liveCompartment.reconfigure(liveExtensions(runtime.mode)),
       guttersCompartment.reconfigure(guttersForMode(runtime.mode)),
       modeAttrCompartment.reconfigure(modeUiForMode(runtime.mode)),
       themeCompartment.reconfigure([
@@ -2277,6 +2283,11 @@ function handleParentMessage(data: ParentToEditorMessage) {
       );
       break;
     }
+    case "ankiCard": {
+      if (runtime.view && !runtime.composing && runtime.docRev === data.payload.rev)
+        editAnkiCard(runtime.view, data.payload);
+      break;
+    }
     case "command": {
       if (!runtime.view) return;
       if (data.payload.command === "find") openSearchPanel(runtime.view);
@@ -2647,6 +2658,7 @@ const PARENT_TO_EDITOR_TYPES = new Set([
   "command",
   "wrapSelection",
   "prefixLine",
+  "ankiCard",
   "revealPosition",
   "setAgentDraft",
   "showAgentRange",

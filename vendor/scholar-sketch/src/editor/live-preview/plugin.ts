@@ -87,8 +87,8 @@ export const setLiveTableCellEdit =
   StateEffect.define<TableCellEditTarget | null>();
 export const setLiveTableSelection = StateEffect.define<TableSelection>();
 
-// CodeMirror always retains a selection, even after blur. Escape should leave
-// every block rendered without moving that selection or changing the document.
+// CodeMirror retains its selection on blur. Track whether to show Markdown
+// syntax separately so we can render the block without moving the caret.
 const setLiveEditing = StateEffect.define<boolean>();
 const liveEditing = StateField.define<boolean>({
   create: () => true,
@@ -1986,6 +1986,41 @@ export function buildLivePreviewDecorations(
   return Decoration.set(ranges, true);
 }
 
+function isPageMargin(view: EditorView, event: MouseEvent): boolean {
+  const { scrollDOM, contentDOM } = view;
+  const target = event.target as HTMLElement;
+  if (target === scrollDOM) {
+    // Wide windows expose the scroller on either side of the centered page.
+    // Exclude native scrollbars, including a scrollbar on the left.
+    const rect = scrollDOM.getBoundingClientRect();
+    const x = event.clientX - rect.left - scrollDOM.clientLeft;
+    const y = event.clientY - rect.top - scrollDOM.clientTop;
+    if (
+      x < 0 ||
+      y < 0 ||
+      x >= scrollDOM.clientWidth ||
+      y >= scrollDOM.clientHeight
+    )
+      return false;
+    const page = contentDOM.getBoundingClientRect();
+    return event.clientX < page.left || event.clientX >= page.right;
+  }
+
+  // In narrow panes the page can fill the scroller. Ordinary lines use
+  // padding for the same insets that quotes, code and tables use as margins.
+  const line =
+    target === contentDOM ? contentDOM.querySelector(".cm-line") : target;
+  if (line?.parentElement !== contentDOM || !line.classList.contains("cm-line"))
+    return false;
+  const style = getComputedStyle(line);
+  const left = parseFloat(style.marginLeft) || parseFloat(style.paddingLeft);
+  const right = parseFloat(style.marginRight) || parseFloat(style.paddingRight);
+  const page = contentDOM.getBoundingClientRect();
+  return (
+    event.clientX < page.left + left || event.clientX >= page.right - right
+  );
+}
+
 class LivePreviewPlugin {
   decorations: DecorationSet;
   composing = false;
@@ -2004,6 +2039,31 @@ class LivePreviewPlugin {
       this.activeCell,
       this.tableSelection,
     );
+    // Capture before CodeMirror starts moving the cursor on mousedown.
+    view.scrollDOM.addEventListener("mousedown", this.onMarginMouseDown, true);
+  }
+
+  private readonly onMarginMouseDown = (event: MouseEvent) => {
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey ||
+      event.shiftKey ||
+      !isPageMargin(this.view, event)
+    )
+      return;
+    if (this.leaveEditing()) event.preventDefault();
+  };
+
+  leaveEditing(): boolean {
+    if (this.composing || this.view.compositionStarted || this.activeCell)
+      return false;
+    this.view.contentDOM.blur();
+    if (this.view.state.field(liveEditing))
+      this.view.dispatch({ effects: setLiveEditing.of(false) });
+    return true;
   }
 
   update(update: ViewUpdate) {
@@ -2186,6 +2246,11 @@ class LivePreviewPlugin {
 
   destroy() {
     this.destroyed = true;
+    this.view.scrollDOM.removeEventListener(
+      "mousedown",
+      this.onMarginMouseDown,
+      true,
+    );
     this.clearComposing();
   }
 }
@@ -2202,15 +2267,10 @@ export const livePreviewViewPlugin = ViewPlugin.fromClass(LivePreviewPlugin, {
         event.shiftKey ||
         event.isComposing ||
         event.keyCode === 229 ||
-        this.composing ||
-        view.compositionStarted ||
-        this.activeCell ||
         event.target !== view.contentDOM
       )
         return false;
-      view.contentDOM.blur();
-      view.dispatch({ effects: setLiveEditing.of(false) });
-      return true;
+      return this.leaveEditing();
     },
     focus(_event, view) {
       if (!view.state.field(liveEditing))

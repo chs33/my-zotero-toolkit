@@ -7,6 +7,7 @@ export type PassageLink = {
   page?: number;
   annotationKey?: string;
   quote?: string;
+  block?: string;
   position?: ReaderPosition; // Native cfi or sel only, never JSON from a URL.
 };
 
@@ -16,11 +17,13 @@ export function formatOf(item: any): Format | undefined {
     case "application/epub+zip": return "epub";
     case "text/html": case "application/xhtml+xml": return "html";
     case "text/markdown": case "text/x-markdown": return "md";
-    default: return /\.(?:md|markdown)$/i.test(item?.attachmentFilename || "") ? "md" : undefined;
+    default: return /\.(?:md|markdown|mdown|mkd|mkdn)$/i.test(item?.attachmentFilename || "") ? "md" : undefined;
   }
 }
 
 const keyPattern = /^[A-Z0-9]{8}$/;
+const blockPattern = /^card-[a-z0-9][a-z0-9-]{0,57}$/i;
+// eslint-disable-next-line no-control-regex -- Quotes may contain tabs and line breaks but no other ASCII controls.
 const validQuote = (value: string) => value.trim().length > 0 && [...value].length <= 1500 && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value);
 const validPage = (n: number) => Number.isSafeInteger(n) && n > 0;
 
@@ -34,11 +37,16 @@ export function parsePassage(href: string): PassageLink | null {
   const params = new Map<string, string>();
   try {
     for (const pair of match[4].split("&")) {
-      const field = /^(page|annotation|quote|cfi|sel)=(.+)$/.exec(pair);
+      const field = /^(page|annotation|quote|cfi|sel|block)=(.+)$/.exec(pair);
       if (!field || params.has(field[1]!)) return null;
       params.set(field[1]!, decodeURIComponent(field[2]!.replace(/\+/g, " ")));
     }
   } catch { return null; }
+  const block = params.get("block");
+  if (block !== undefined) {
+    if (params.size !== 1 || !href.startsWith("zotero://open/") || !blockPattern.test(block)) return null;
+    return { ...link, block: block.toLowerCase() };
+  }
   const page = params.get("page"), annotation = params.get("annotation"), quote = params.get("quote");
   const cfi = params.has("cfi"), sel = params.has("sel");
   if ((cfi && sel) || ((cfi || sel) && (page || annotation)) || (annotation && quote)) return null;
@@ -63,6 +71,7 @@ export function parsePassage(href: string): PassageLink | null {
 }
 
 export function matchesFormat(link: PassageLink, format: Format): boolean {
+  if (link.block && format !== "md") return false;
   if (link.page && format !== "pdf") return false;
   if (link.annotationKey && format === "md") return false;
   if (link.position && "type" in link.position)
@@ -76,6 +85,11 @@ export function passageURL(format: Format, link: PassageLink): string {
   const { scope, key, page, annotationKey, quote, position } = link;
   if (!/^(library|groups\/[1-9]\d*)$/.test(scope) || !keyPattern.test(key)) throw new Error("Invalid attachment reference");
   const fields: string[] = [];
+  if (link.block !== undefined) {
+    if (format !== "md" || !blockPattern.test(link.block) || page || quote || position || annotationKey)
+      throw new Error("Invalid Markdown card block");
+    fields.push("block=" + link.block.toLowerCase());
+  }
   const physical = format === "pdf" && page && validPage(page);
   if (physical) fields.push("page=" + page);
   if (annotationKey) {

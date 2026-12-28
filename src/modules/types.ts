@@ -6,6 +6,8 @@ export interface CardData {
   answer: string;
   itemId: string;
   itemKey: string;
+  blockId?: string;
+  storedQuestion?: boolean;
   lastModified: number;
 }
 
@@ -22,10 +24,11 @@ export interface DiffResult {
 
 export interface ParseResult {
   cards: CardData[];
-  itemUpdates: Map<string, string>; // itemKey -> updated content
+  currentIds: Set<string>; // includes unchanged native notes and annotations
 }
 
 export interface CardItemInfo {
+  blockId?: string;
   key: string;
   label: string;
   itemId: number;

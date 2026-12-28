@@ -24,6 +24,7 @@ export async function openPassage(z: any, win: any, href: string): Promise<Jump>
   }
   if (format === "md") {
     const api = z.ScholarSketch?.api?.markdown;
+    if (link.block && api?.openCardBlock) return api.openCardBlock(item, link.block, win, () => latest === ticket);
     if (quote && api?.openPassage) return api.openPassage(item, quote, win, () => latest === ticket);
     await win.ZoteroPane.viewAttachment(item.id);
     return "opened";

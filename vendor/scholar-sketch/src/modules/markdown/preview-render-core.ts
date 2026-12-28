@@ -1,3 +1,4 @@
+import { cardMarker } from "./anki-cards";
 import MarkdownIt from "markdown-it";
 import { diagramImageStyle, svgDiagram } from "./svg-diagram";
 import { configureMath } from "./math";
@@ -137,6 +138,25 @@ md.renderer.rules.zmd_html_table = (tokens, index, _options, env) => {
     : `${html}\n`;
 };
 
+// Markers have a tiny, closed grammar. Do not enable general HTML to render
+// them. Exports omit controls and stored questions. Code stays literal.
+function renderCardMarker(marker: NonNullable<ReturnType<typeof cardMarker>>, interactive: boolean) {
+  if (!interactive || !marker.id) return "";
+  const title = escapeHtml(marker.question || "Edit Anki card");
+  return `<button type="button" data-zmd-anki="${marker.id}" title="${title}" aria-label="Edit Anki card" style="background:none;border:0;font:inherit;cursor:pointer;padding:0 4px">🃏</button>`;
+}
+
+md.inline.ruler.before("html_inline", "zmd_card", (state, silent) => {
+  if (!state.src.startsWith("<!--", state.pos)) return false;
+  const marker = cardMarker(state.src.slice(state.pos));
+  if (!marker) return false;
+  if (!silent) state.push("zmd_card", "", 0).meta = marker;
+  state.pos += marker.length;
+  return true;
+});
+md.renderer.rules.zmd_card = (tokens, index, _options, env) =>
+  renderCardMarker(tokens[index].meta, !!env?.reviewSourceLines);
+
 // Keep unsupported HTML comment source intact so a table within it cannot
 // interrupt the paragraph and become an active table block.
 md.block.ruler.before(
@@ -146,6 +166,9 @@ md.block.ruler.before(
     if (state.sCount[startLine] - state.blkIndent >= 4) return false;
     const from = state.bMarks[startLine] + state.tShift[startLine];
     if (!state.src.startsWith("<!--", from)) return false;
+    const line = state.src.slice(from, state.eMarks[startLine]);
+    const marker = cardMarker(line);
+    if (marker && line.slice(marker.length).trim()) return false;
     if (silent) return true;
     const limit =
       endLine < state.lineMax ? state.bMarks[endLine] : state.src.length;
@@ -164,8 +187,13 @@ md.block.ruler.before(
   },
   { alt: ["paragraph", "reference"] },
 );
-md.renderer.rules.zmd_html_comment = (tokens, index) =>
-  `<p>${escapeHtml(tokens[index].content).replace(/\n/g, "<br>\n")}</p>\n`;
+md.renderer.rules.zmd_html_comment = (tokens, index, _options, env) => {
+  const content = tokens[index].content;
+  const marker = cardMarker(content);
+  if (marker && !content.slice(marker.length).trim())
+    return renderCardMarker(marker, !!env?.reviewSourceLines);
+  return `<p>${escapeHtml(content).replace(/\n/g, "<br>\n")}</p>\n`;
+};
 
 // Keep the worker renderer DOM-free. The host upgrades these inert, escaped
 // sources to diagrams; failed/unsupported renders still show the original code.

@@ -27,8 +27,9 @@ import {
   renderMarkdown,
   documentTitle as documentTitleFromSource,
 } from "./preview";
+import { resolveImageAsset } from "./images/service";
 import { persistMarkdownContent } from "./persist";
-import { activePassage, openPassage, closeMarkdownSession, closeMarkdownTab, openMarkdownTab } from "./tab";
+import { activePassage, openPassage, openCardBlock, closeMarkdownSession, closeMarkdownTab, openMarkdownTab } from "./tab";
 import { closeSidebarSessions, findSidebarSessions } from "./sidebar";
 import { renameMarkdownAttachment } from "./rename";
 import { normalizeMarkdownFilename } from "./storage-filename";
@@ -166,6 +167,8 @@ export interface SessionSummary {
 export interface MarkdownApi {
   activePassage: typeof activePassage;
   openPassage: typeof openPassage;
+  openCardBlock: typeof openCardBlock;
+  resolveImageAsset: typeof resolveImageAsset;
   version: number;
 
   list(options?: ListOptions): Promise<MarkdownAttachmentInfo[]>;
@@ -760,6 +763,8 @@ function documentTitle(source: string): string {
 export const markdownApi: MarkdownApi = {
   activePassage,
   openPassage,
+  openCardBlock,
+  resolveImageAsset,
   version: 4,
   list,
   stat,

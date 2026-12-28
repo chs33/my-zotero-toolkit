@@ -1,3 +1,4 @@
+import { ankiBlocks } from "./anki-cards";
 import { pendingCollabAssetReferences } from "./collab-storage";
 import { referencedAssets } from "./images/model";
 import {
@@ -74,6 +75,7 @@ export async function persistMarkdownContentNow(
   value: string,
   opts: NonNullable<Parameters<typeof persistMarkdownContent>[2]>,
 ): Promise<{ path: string; titleChanged: boolean }> {
+  const previous = opts.revision?.content;
   const checkCleanup = () => {
     if (opts.cleanupImages) assertImageCleanupCurrent(opts.canCleanupImages);
   };
@@ -163,6 +165,26 @@ export async function persistMarkdownContentNow(
           await markAttachmentForUpload(item, { packageChanged: true });
       }
     }
+  }
+
+  // Compare against the pre-write revision. An ordinary edit must respect a
+  // manually removed tag. Never prevent saving a half-typed marker.
+  let tagCard = false;
+  if (!item.hasTag("card") && /<!--\s*card:/.test(value)) {
+    const existing = new Set<string>();
+    try {
+      for (const card of ankiBlocks(previous ?? "")) existing.add(card.id);
+    } catch { /* A previously incomplete marker may have just been fixed. */ }
+    try {
+      tagCard = ankiBlocks(value).some(card => !existing.has(card.id));
+    } catch { /* Incomplete source remains editable. */ }
+  }
+  if (tagCard) {
+    item.addTag("card");
+    await item.saveTx({ skipSelect: true });
+  }
+  if (item.hasTag("card") && previous !== value) {
+    (Zotero as any).MyUtil?.data?.syncManager?.markdownSaved?.();
   }
 
   let titleChanged = false;

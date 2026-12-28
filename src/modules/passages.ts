@@ -10,7 +10,8 @@ export function wrapProtocol(extension: Extension, follow: (href: string) => Pro
   const original = extension.doAction;
   let active = true;
   const wrapped: Action = function (this: Extension, uri) {
-    if (!active || !parsePassage(uri.spec)?.quote) return original.call(this, uri);
+    const target = active && parsePassage(uri.spec);
+    if (!target || (!target.quote && !target.block)) return original.call(this, uri);
     return follow(uri.spec);
   };
   extension.doAction = wrapped;
@@ -18,6 +19,23 @@ export function wrapProtocol(extension: Extension, follow: (href: string) => Pro
     active = false;
     if (extension.doAction === wrapped) extension.doAction = original;
   };
+}
+
+/** Shared by the confirmation and validation dialogs. */
+export async function jumpToCard(itemId: number, blockId?: string | null) {
+  try {
+    const api = (Zotero as any).ScholarSketch?.api?.markdown;
+    if (blockId && api?.openCardBlock) {
+      const item = await Zotero.Items.getAsync(itemId);
+      if (item) {
+        await api.openCardBlock(item, blockId, Zotero.getMainWindow());
+        return;
+      }
+    }
+    await Zotero.getActiveZoteroPane()?.selectItem(itemId);
+  } catch (error) {
+    Zotero.logError(error as Error);
+  }
 }
 
 function copy(item: Zotero.Item, text: string, markdown: boolean, selection?: unknown) {

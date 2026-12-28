@@ -144,6 +144,7 @@ export interface EditorInitPayload {
   readOnly: boolean;
   /** The host owns an annotation picker for this mounted editor. */
   annotationInsertion?: boolean;
+  ankiCards?: boolean;
   /** The host owns a table-size picker for this mounted editor. */
   tableInsertion?: boolean;
   insertShortcuts?: MarkdownInsertShortcuts;
@@ -305,6 +306,11 @@ export type ParentToEditorMessage = (
       source: typeof EDITOR_MESSAGE_SOURCE;
       type: "prefixLine";
       payload: { prefix: string };
+    }
+  | {
+      source: typeof EDITOR_MESSAGE_SOURCE;
+      type: "ankiCard";
+      payload: { from: number; to: number; rev: number };
     }
   | {
       source: typeof EDITOR_MESSAGE_SOURCE;
@@ -603,6 +609,7 @@ function isLinkMessagePayloadValid(data: Record<string, unknown>): boolean {
     const payload = data.payload as {
       topInset?: unknown;
       annotationInsertion?: unknown;
+      ankiCards?: unknown;
       tableInsertion?: unknown;
       insertShortcuts?: unknown;
       commandShortcuts?: unknown;
@@ -612,6 +619,7 @@ function isLinkMessagePayloadValid(data: Record<string, unknown>): boolean {
     return (
       !!payload &&
       typeof payload === "object" &&
+      (payload.ankiCards === undefined || typeof payload.ankiCards === "boolean") &&
       (payload.annotationInsertion === undefined ||
         typeof payload.annotationInsertion === "boolean") &&
       (payload.tableInsertion === undefined ||
@@ -628,6 +636,10 @@ function isLinkMessagePayloadValid(data: Record<string, unknown>): boolean {
           Number.isFinite(payload.topInset) &&
           payload.topInset >= 0))
     );
+  }
+  if (data.type === "ankiCard") {
+    const p = data.payload as Partial<EditorReviewRange> & { rev?: number };
+    return !!p && validRequestID(p.rev) && validRequestID(p.from) && validRequestID(p.to) && p.from <= p.to;
   }
   if (data.type === "change") {
     const payload = data.payload as Record<string, unknown> | null;

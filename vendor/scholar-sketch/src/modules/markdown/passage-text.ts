@@ -5,7 +5,7 @@ const markdown = parser.configure([Strikethrough]);
 const syntax = new Set([
   "HeaderMark", "EmphasisMark", "StrikethroughMark", "LinkMark", "LinkLabel",
   "LinkTitle", "ListMark", "QuoteMark", "CodeMark", "CodeInfo", "Image",
-  "LinkReference", "Comment", "HorizontalRule",
+  "LinkReference", "Comment", "CommentBlock", "HorizontalRule",
 ]);
 
 /** Project visible words onto UTF-16 source indices. Code content stays literal. */
@@ -41,7 +41,7 @@ export function markdownPassage(source: string, quote: string) {
   const needle = fold(quote);
   if (!needle) return null;
   // Avoid a syntax tree for ordinary unformatted notes.
-  if (!/[`*_~#>\[\]\\]|^---/m.test(source)) {
+  if (!/[<`*_~#>\[\]\\]|^---/m.test(source)) {
     const first = source.indexOf(quote);
     const normalized = fold(source);
     if (first >= 0 && normalized.lastIndexOf(needle) === normalized.indexOf(needle))

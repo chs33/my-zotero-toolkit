@@ -1,4 +1,6 @@
 // src/modules/ankiConnector.ts
+import { passageURL } from "../../vendor/zotero-passages/zotero/links";
+import { renderCardMarkdown } from "./markdownCards";
 import { CardData } from "./types";
 import { getAnkiConnectUrl } from "./ankiConnectConfig";
 
@@ -40,6 +42,7 @@ interface AnkiAction {
 }
 
 interface PreparedCardUpsert {
+  blockId?: string;
   existingNoteId: number | null;
   fields: {
     Text: string;
@@ -272,10 +275,14 @@ export class AnkiConnector {
    */
 
   async addCard(card: CardData): Promise<void> {
-    const formattedFields = this.formatClozeFields(card.question, card.answer);
+    const formattedFields = await this.formatCard(card);
 
     this.linkStylesInjected = false;
-    const zoteroLink = await this.getZoteroLink(card.itemKey, card.itemId);
+    const zoteroLink = await this.getZoteroLink(
+      card.itemKey,
+      card.itemId,
+      card.blockId,
+    );
     const metadata = await this.getAnkiNoteMetadata(card.itemId);
 
     await this.ensureDeck(metadata.deckName);
@@ -292,7 +299,7 @@ export class AnkiConnector {
         },
         tags: metadata.tags,
         options: {
-          allowDuplicate: false,
+          allowDuplicate: !!card.blockId,
         },
       },
     });
@@ -309,10 +316,14 @@ export class AnkiConnector {
       return;
     }
 
-    const formattedFields = this.formatClozeFields(card.question, card.answer);
+    const formattedFields = await this.formatCard(card);
 
     this.linkStylesInjected = false;
-    const zoteroLink = await this.getZoteroLink(card.itemKey, card.itemId);
+    const zoteroLink = await this.getZoteroLink(
+      card.itemKey,
+      card.itemId,
+      card.blockId,
+    );
     const metadata = await this.getAnkiNoteMetadata(card.itemId);
 
     await this.ensureDeck(metadata.deckName);
@@ -406,7 +417,7 @@ export class AnkiConnector {
                 fields: prepared.fields,
                 tags: prepared.metadata.tags,
                 options: {
-                  allowDuplicate: false,
+                  allowDuplicate: !!prepared.blockId,
                 },
               },
             },
@@ -491,16 +502,21 @@ export class AnkiConnector {
     card: CardData,
     existingNoteId?: number,
   ): Promise<PreparedCardUpsert> {
-    const formattedFields = this.formatClozeFields(card.question, card.answer);
+    const formattedFields = await this.formatCard(card);
 
     this.linkStylesInjected = false;
-    const zoteroLink = await this.getZoteroLink(card.itemKey, card.itemId);
+    const zoteroLink = await this.getZoteroLink(
+      card.itemKey,
+      card.itemId,
+      card.blockId,
+    );
     const metadata = await this.getAnkiNoteMetadata(card.itemId);
 
     await this.ensureDeck(metadata.deckName);
 
     return {
       existingNoteId: existingNoteId ?? null,
+      blockId: card.blockId,
       fields: {
         Text: formattedFields.text,
         Extra: formattedFields.extra,
@@ -524,6 +540,7 @@ export class AnkiConnector {
   private async getZoteroLink(
     itemKey: string,
     itemId: string,
+    blockId?: string,
   ): Promise<string> {
     try {
       const item = await Zotero.Items.getAsync(itemId);
@@ -540,6 +557,18 @@ export class AnkiConnector {
             `[AnkiConnector] Failed to load item data for ${itemId}: ${err}`,
           );
         }
+      }
+
+      if (blockId) {
+        const link = passageURL("md", {
+          scope: libraryScope(item),
+          key: itemKey,
+          block: blockId,
+        });
+        return this.wrapLinkContent({
+          left: this.buildLinkedTitle((await this.resolveParent(item)) ?? item),
+          right: `<a href="${link}" title="Open Markdown card in Zotero">➡️</a>`,
+        });
       }
 
       if (item.isAnnotation()) {
@@ -639,24 +668,67 @@ export class AnkiConnector {
     });
   }
 
+  private async formatCard(card: CardData): Promise<FormattedClozeFields> {
+    if (!card.blockId)
+      return this.formatClozeFields(card.question, card.answer);
+
+    // Only load local assets when writing a confirmed card. No remote fetches
+    // and no local paths in Anki fields. Names are stable across retries.
+    const images = new Map<string, string>();
+    const media = {
+      imageName: (path: string) => {
+        const ext = /\.(png|gif|jpe?g|webp)$/i.exec(path)?.[1];
+        if (!ext) throw new Error(`Unsupported Markdown image: ${path}`);
+        const name = `zotero-${card.itemKey}-${Zotero.Utilities.Internal.md5(path)}.${ext.toLowerCase()}`;
+        images.set(path, name);
+        return name;
+      },
+    };
+    const question = renderCardMarkdown(card.question, media);
+    const answer = renderCardMarkdown(card.answer, media);
+    if (images.size) {
+      const item = await Zotero.Items.getAsync(card.itemId);
+      const api = (Zotero as any).ScholarSketch?.api?.markdown;
+      if (!api?.resolveImageAsset)
+        throw new Error("Markdown images require bundled Scholar Sketch.");
+      for (const [path, filename] of images) {
+        const url = await api.resolveImageAsset(item, path);
+        const data =
+          /^data:image\/(?:png|gif|jpeg|webp);base64,([a-z0-9+/=]+)$/i.exec(
+            url,
+          )?.[1];
+        if (!data) throw new Error(`Cannot load Markdown image: ${path}`);
+        await this.invoke("storeMediaFile", { filename, data });
+      }
+    }
+    return this.formatClozeFields(question, answer, true, card.storedQuestion);
+  }
+
   private formatClozeFields(
     question: string,
     answer: string,
+    markdown = false,
+    storedQuestion = false,
   ): FormattedClozeFields {
     const questionText = question ?? "";
     const answerText = answer ?? "";
 
-    if (this.hasClozeSyntax(questionText)) {
+    const answerFormatted = markdown
+      ? answerText
+      : this.formatAnswerField(answerText);
+    if (!storedQuestion && this.hasClozeSyntax(questionText)) {
+      const normalized = this.normalizeClozeSyntax(questionText);
       return {
-        text: this.formatQuestionField(this.normalizeClozeSyntax(questionText)),
-        extra: this.formatAnswerField(answerText),
+        text: markdown ? normalized : this.formatQuestionField(normalized),
+        extra: answerFormatted,
       };
     }
 
-    const questionFormatted = this.formatQuestionField(
-      this.escapeClozeSyntaxInIgnoredSegments(questionText),
-    );
-    const answerFormatted = this.formatAnswerField(answerText);
+    const questionFormatted = markdown
+      ? this.escapeClozeDeletionContent(questionText)
+      : this.formatQuestionField(
+          this.escapeClozeSyntaxInIgnoredSegments(questionText),
+        );
     const clozeAnswer = answerFormatted || "&nbsp;";
 
     if (answerFormatted && this.containsNestedClozeDelimiter(answerFormatted)) {

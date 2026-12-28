@@ -34,6 +34,7 @@ export function mountReadingSelectionPopup(options: {
   ): Promise<ReadingTranslationResult>;
   getServices(): ReadingTranslationServices;
   onShow?(): void;
+  makeCard?(selection: SelectionSnapshot): void;
   copyPassage?(text: string, markdown: boolean): void;
   passageText?(target: SelectionSnapshot): string;
   comment?: { label: string; open(target: EditorTextSelection): void };
@@ -150,6 +151,20 @@ export function mountReadingSelectionPopup(options: {
       comment.open(target);
     };
     controls.append(commentButton);
+  }
+  if (options.makeCard) {
+    const button = element<HTMLButtonElement>("button", "zmd-make-card");
+    button.type = "button";
+    button.textContent = "🃏";
+    button.title = "Make or edit Anki card";
+    button.setAttribute("aria-label", button.title);
+    button.onclick = () => {
+      if (!snapshot || !valid(snapshot)) return;
+      const target = snapshot;
+      hide();
+      options.makeCard?.(target);
+    };
+    controls.append(button);
   }
   if (options.copyPassage) {
     for (const markdown of [false, true]) {
