@@ -6,6 +6,7 @@ import { AnkiSyncManager } from "./modules/ankiSync";
 import { UIManager } from "./modules/ui";
 import { CollectionLinkCopier } from "./modules/collectionLinkCopier";
 import { ItemLinkCopier } from "./modules/itemLinkCopier";
+import { DefaultAttachment } from "./modules/defaultAttachment";
 import { LogseqCollectionPanel } from "./modules/logseqCollectionPanel";
 
 class Addon {
@@ -28,6 +29,7 @@ class Addon {
     uiManager?: UIManager;
     collectionLinkCopier?: CollectionLinkCopier;
     itemLinkCopier?: ItemLinkCopier;
+    defaultAttachment?: DefaultAttachment;
     logseqCollectionPanel?: LogseqCollectionPanel;
   };
   // Lifecycle hooks

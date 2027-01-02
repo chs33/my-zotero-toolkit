@@ -104,6 +104,36 @@ describe("Scholar Sketch in MyToolkit", function () {
     }
   });
 
+  it("leaves an unchanged tab alone when card metadata arrives before the file", async function () {
+    const { markdown } = (Zotero as any).ScholarSketch.api;
+    const { itemID } = await markdown.create({
+      initialContent: "# Earlier heading\n\nOriginal text.",
+    });
+    const item = Zotero.Items.get(itemID);
+    try {
+      item.setField("title", "New title.md");
+      item.addTag("card");
+      item.attachmentSyncState = "in_sync";
+      await item.saveTx();
+      const state = item.attachmentSyncState;
+      const { tabID } = await markdown.openTab(itemID);
+      try {
+        await waitForEditor(
+          ".zotero-markdown-editor-host .zmd-codemirror-iframe",
+          ".cm-content",
+        );
+        assert.equal(await markdown.flush(itemID), 1);
+      } finally {
+        await markdown.closeTab(tabID);
+      }
+      assert.equal(item.attachmentSyncState, state, "queued a stale upload");
+      assert.equal(item.getField("title"), "New title.md");
+    } finally {
+      await Zotero.DB.executeTransaction(() => markdown.trash(itemID));
+      await item.eraseTx();
+    }
+  });
+
   it("restores the library Markdown editor on reselection and saves only edited siblings", async function () {
     const win = Zotero.getMainWindow();
     const pane = win.ZoteroPane;

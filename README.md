@@ -10,6 +10,18 @@ This project is a Zotero plugin that collects tagged notes, annotations and Mark
 
 After installation, Zotero checks the GitHub-hosted update manifest for future releases automatically.
 
+## Default attachment
+
+Right-click a file under a library item and choose **Set as Default Attachment**.
+Double-clicking the parent opens that file through Zotero. Any stored or linked
+file can be the default. Choosing another file replaces the previous choice for
+that parent. The choice is saved in your local Zotero profile.
+
+Choose **Clear Default Attachment** on the current default to restore automatic
+selection. If no default is set, or if you trash or move the chosen attachment
+to another item, MyToolkit prefers PDF, then EPUB, HTML, and Markdown. Zotero
+breaks ties and handles items without any of these formats as usual.
+
 ## Scholar Sketch
 
 On Zotero 9 and 10, MyToolkit includes [Scholar Sketch](https://github.com/l0o0/scholar-sketch)
